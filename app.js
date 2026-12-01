@@ -1,5 +1,5 @@
 'use strict';
-const VERSION='2.1.0';
+const VERSION='2.1.1';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
@@ -471,8 +471,8 @@ async function chkLoad(f){
     $('#cList').onclick=e=>{const b=e.target.closest('[data-sh]');if(b){$('#cList').onclick=null;use(sh[+b.dataset.sh])}};
   }catch(e){toast('No se pudo leer ese archivo.')}}
 function cProg(){const R=chk.rows,d=R.filter(r=>r.r!=null).length,df=R.filter(r=>r.r!=null&&r.r!==r.s).length;$('#cProg').textContent=d+' de '+R.length+' revisadas · '+df+(df===1?' diferencia':' diferencias')}
-function cRow(r,i){const st=r.r==null?'':(r.r===r.s?' ok':' dif');
-  return `<div class="cr${st}" data-i="${i}"><div class="ci"><b>${esc(r.m)}</b><span>${esc(r.b)}</span><i>Sistema: ${esc(r.s)}${r.r!=null&&r.r!==r.s?' · diferencia '+(r.r-r.s>0?'+':'')+(r.r-r.s):''}</i></div><div class="qty"><button data-a="dec" aria-label="Menos">−</button><output>${r.r==null?r.s:r.r}</output><button data-a="inc" aria-label="Más">+</button></div><button class="cok" data-a="ok" aria-label="Está bien">✓</button></div>`}
+function cRow(r,i){const st=r.r==null?'':(r.r===r.s?' cdone':' dif');
+  return `<div class="cr${st}" data-i="${i}"><div class="ci"><b>${esc(r.m)}</b><span>${esc(r.b)}</span><i>Sistema: ${esc(r.s)}${r.r!=null&&r.r!==r.s?' · diferencia '+(r.r-r.s>0?'+':'')+(r.r-r.s):''}</i></div><div class="qty"><button data-a="dec" aria-label="Menos">−</button><input class="cnum" type="number" inputmode="numeric" min="0" value="${r.r==null?r.s:r.r}" aria-label="Contadas"><button data-a="inc" aria-label="Más">+</button></div><button class="cok" data-a="ok" aria-label="Está bien">✓</button></div>`}
 function chkRender(){const R=chk.rows,k=nk(cQ);
   const rins=[...new Set(R.map(r=>rinOf(r.m)).filter(Boolean))].sort((a,b)=>a-b);
   $('#cRin').innerHTML=`<button data-r="" class="${cRin?'':'on'}">Todos</button>`+rins.map(x=>{const left=R.filter(r=>rinOf(r.m)===x&&r.r==null).length;return `<button data-r="${esc(x)}" class="${cRin===x?'on':''}">R${esc(x)}${left?' · '+left:' ✓'}</button>`}).join('');
@@ -488,6 +488,8 @@ $('#cFil').addEventListener('click',e=>{const b=e.target.closest('button');if(b)
 $('#cList').addEventListener('click',e=>{const b=e.target.closest('button[data-a]');if(!b||!chk)return;const el=b.closest('.cr'),i=+el.dataset.i,r=chk.rows[i],a=b.dataset.a;
   if(a==='ok')r.r=r.r===r.s?null:r.s;else r.r=Math.max(0,(r.r==null?r.s:r.r)+(a==='inc'?1:-1));
   cSave();el.outerHTML=cRow(r,i);cProg()});
+$('#cList').addEventListener('change',e=>{if(!e.target.classList.contains('cnum')||!chk)return;const el=e.target.closest('.cr'),i=+el.dataset.i,r=chk.rows[i];if(e.target.value==='')return;r.r=Math.max(0,Math.round(+e.target.value)||0);cSave();el.outerHTML=cRow(r,i);cProg()});
+$('#cList').addEventListener('focusin',e=>{if(e.target.classList.contains('cnum'))e.target.select()});
 $('#cAdd').onclick=()=>{const f=$('#cNewRow');f.hidden=!f.hidden;if(!f.hidden)$('#cnM').focus()};
 $('#cNewRow').addEventListener('submit',e=>{e.preventDefault();const m=$('#cnM').value.trim();if(!m||!chk)return;const n=Math.max(0,Math.round(+$('#cnN').value||1));
   chk.rows.push({m,b:$('#cnB').value.trim().toUpperCase()+' (NO ESTABA EN LISTA)',c:'',s:0,r:n});cSave();$('#cnM').value='';$('#cnB').value='';$('#cnN').value='1';$('#cNewRow').hidden=true;cFil='dif';chkRender();toast('Agregada como diferencia')});
