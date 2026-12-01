@@ -1,5 +1,5 @@
 'use strict';
-const VERSION='1.5.0';
+const VERSION='1.6.0';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
@@ -60,7 +60,7 @@ function put(id,item){if(item)inv[id]=item;else delete inv[id]}
 function apply(items,silent){
   const step=[];let total=0;const lines=[];
   for(const it of items){const medida=normMedida(it.medida);if(!medida)continue;
-    const marca=title(it.marca),modelo=normModelo(it.modelo),piso=normPiso(it.piso),ubic=String(it.ubic||'').trim(),n=Math.max(1,Math.round(+it.cantidad||1));
+    const marca=normMarca(it.marca),modelo=normModelo(it.modelo),piso=normPiso(it.piso),ubic=String(it.ubic||'').trim(),n=Math.max(1,Math.round(+it.cantidad||1));
     const id=keyOf(medida,marca,piso,ubic,modelo);const prev=inv[id]?{...inv[id]}:null;step.push({id,prev});
     put(id,{medida,marca,modelo,piso,ubic,cantidad:(prev?prev.cantidad:0)+n,t:Date.now()});total+=n;lines.push(n+' × '+medida+(marca?' '+marca:'')+(modelo?' '+modelo:''));
   }
@@ -104,7 +104,7 @@ $('#list').addEventListener('click',e=>{const b=e.target.closest('button');if(!b
 $('#q').addEventListener('input',e=>{q=e.target.value;render()});
 
 /* ---------- Revisión antes de agregar (importar, fotos) ---------- */
-function pendShow(items,titleTxt,note){pend=items.map(x=>({...x,medida:normMedida(x.medida),marca:title(x.marca),modelo:normModelo(x.modelo),piso:normPiso(x.piso),cantidad:Math.max(1,Math.round(+x.cantidad||1))}));pendTitle=titleTxt;pendNote=note||'';pendRender();$('#pend').scrollIntoView({behavior:'smooth',block:'start'})}
+function pendShow(items,titleTxt,note){pend=items.map(x=>({...x,medida:normMedida(x.medida),marca:normMarca(x.marca),modelo:normModelo(x.modelo),piso:normPiso(x.piso),cantidad:Math.max(1,Math.round(+x.cantidad||1))}));pendTitle=titleTxt;pendNote=note||'';pendRender();$('#pend').scrollIntoView({behavior:'smooth',block:'start'})}
 function pendRender(){
   const el=$('#pend');el.hidden=false;
   el.innerHTML=`<h2>${esc(pend.length?pendTitle:(pendTitle.endsWith('…')?pendTitle:'No se encontró ninguna medida'))}</h2>`+(pendNote?`<p class="pnote">${esc(pendNote)}</p>`:'')+
@@ -116,7 +116,7 @@ function pendRender(){
   `<div class="prow">${pend.length?'<button class="go" data-a="padd">Agregar '+pend.reduce((s,p)=>s+p.cantidad,0)+' piezas</button>':''}<button data-a="pclose">${pend.length?'Descartar':'Cerrar'}</button></div>`;
 }
 $('#pend').addEventListener('change',e=>{const r=e.target.closest('.pi');if(!r)return;const p=pend[+r.dataset.i];
-  if(e.target.classList.contains('pm'))p.medida=normMedida(e.target.value);else if(e.target.classList.contains('pb'))p.marca=title(e.target.value);else if(e.target.classList.contains('pmo'))p.modelo=normModelo(e.target.value);else if(e.target.classList.contains('pp'))p.piso=e.target.value;p.chk=false;pendRender()});
+  if(e.target.classList.contains('pm'))p.medida=normMedida(e.target.value);else if(e.target.classList.contains('pb'))p.marca=normMarca(e.target.value);else if(e.target.classList.contains('pmo'))p.modelo=normModelo(e.target.value);else if(e.target.classList.contains('pp'))p.piso=e.target.value;p.chk=false;pendRender()});
 $('#pend').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const a=b.dataset.a;
   if(a==='pclose'){pend=[];$('#pend').hidden=true;return}
   if(a==='padd'){const items=pend;pend=[];$('#pend').hidden=true;apply(items);return}
@@ -150,6 +150,17 @@ const MODELS=['Primacy','Energy','Pilot Sport','Defender','Agilis','Latitude','C
 const MO=[...new Map(MODELS.map(m=>[m.replace(/[^a-z]/gi,'').toUpperCase(),m.toUpperCase()])).entries()];
 function modelFuzzy(text){const tk=String(text).toUpperCase().split(/[^A-Z]+/).filter(Boolean);const c=tk.filter(t=>t.length>=4);for(let i=0;i+1<tk.length;i++)c.push(tk[i]+tk[i+1]);
   let best=null;for(const t of c)for(const [B,name] of MO){const d=t===B?0:(B.length>=7?lev1(t,B):9);if(d<=1&&(!best||d<best.d||(d===best.d&&B.length>best.l)))best={d,name,l:B.length}}return best?best.name:''}
+// Catálogo grande (marcas, modelos por marca y medidas), se carga de catalogo.json
+let CAT={},CATALL=null;const catTok={};
+const normMarca=x=>{const k=String(x||'').replace(/[^a-z]/gi,'').toUpperCase();const e=k&&BR.find(b=>b[0]===k);return e?e[1]:title(x)};
+function modelFromCat(text,brand){const ms=CAT[brand];if(!ms)return'';
+  const tk=new Set(String(text).toUpperCase().split(/[^A-Z0-9]+/).filter(t=>t.length>=2));if(!tk.size)return'';
+  let best=null;for(const m of ms){const mt=m.split(/[^A-Z0-9]+/).filter(Boolean);let n=0,strong=false;
+    for(const t of mt){let hit=tk.has(t);if(!hit&&t.length>=7)for(const x of tk)if(lev1(x,t)<=1){hit=true;break}
+      if(hit){n++;if(t.length>=5&&/^[A-Z]+$/.test(t))strong=true}}
+    if(!strong)continue;const sc=n*2-(mt.length-n);if(!best||sc>best.sc||(sc===best.sc&&m.length<best.m.length))best={sc,m}}
+  return best?best.m:''}
+function isModelTok(t,brand){if(!CAT[brand])return false;const c=catTok[brand]||(catTok[brand]=new Set(CAT[brand].flatMap(m=>m.split(/[^A-Z0-9]+/)).filter(x=>x.length>=4)));return c.has(t)}
 // Marca tolerando una letra mal leída (solo en marcas de 6+ letras)
 function brandFuzzy(text){const tk=String(text).toUpperCase().split(/[^A-Z]+/).filter(Boolean);const c=tk.filter(t=>t.length>=4);for(let i=0;i+1<tk.length;i++)c.push(tk[i]+tk[i+1]);
   let best=null;for(const t of c)for(const [B,name] of BR){const d=t===B?0:(B.length>=6?lev1(t,B):9);if(d<=1&&(!best||d<best.d||(d===best.d&&B.length>best.l)))best={d,name,l:B.length}}return best?best.name:''}
@@ -172,7 +183,7 @@ sModelo.value=LS.get('llantas.modelo','');
 let stream=null,track=null,running=false,torch=false,wake=null,actx=null;
 let step='marca',mManual=false,moManual=false;
 let cand=null,hits=0,miss=0,lastAdded=null,armed=true,lastId=null;
-const curMarca=()=>title(sMarca.value),curModelo=()=>normModelo(sModelo.value);
+const curMarca=()=>normMarca(sMarca.value),curModelo=()=>normModelo(sModelo.value);
 const STRICT=/\d{3}\s?\/\s?\d{2}\s?Z?R\s?\d{2}/;
 const WR=[.02,.16,.96,.52];   // zona donde se leen marca y modelo (fracciones de la pantalla)
 const SR=[.05,.35,.9,.3];     // recuadro de la medida
@@ -214,7 +225,7 @@ function frameRegion(fx,fy,fw,fh){const vw=vid.videoWidth,vh=vid.videoHeight,ew=
 let words=[],wordsT=0,wBest=0;const wSc=[0,0,0,0];let wPass=0,wRR=0;
 function drawWords(){sWords.innerHTML=words.map((w,i)=>`<button data-i="${i}" class="${w.k?'k':''}" style="left:${(w.x*100).toFixed(1)}%;top:${(w.y*100).toFixed(1)}%;width:${(w.w*100).toFixed(1)}%;height:${(w.h*100).toFixed(1)}%"><span>${esc(w.t)}</span></button>`).join('')}
 sWords.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const w=words[+b.dataset.i];if(!w)return;
-  if(step==='marca'){sMarca.value=brandFuzzy(lookAlike(w.t))||title(w.t);mManual=true}
+  if(step==='marca'){sMarca.value=brandFuzzy(lookAlike(w.t))||normMarca(w.t);mManual=true}
   else if(step==='modelo'){const cur=moManual?curModelo().split(/\s+/).filter(Boolean):[];const k=cur.indexOf(w.t);if(k>=0)cur.splice(k,1);else cur.push(w.t);sModelo.value=cur.join(' ');moManual=true}
   updOk();beep()});
 async function wordsLoop(){
@@ -226,14 +237,14 @@ async function wordsLoop(){
       let ci=wBest;if(wPass++%3===2||!wSc[wBest]){wRR=(wRR+1)%4;ci=wRR}
       const {rot,inv:iv}=combo(ci);const c=prep(vid,r[0],r[1],r[2],r[3],iv,rot,900);const W=c.width,H=c.height;
       const {data}=await w.recognize(c);if(!running)break;if(step!=='marca'&&step!=='modelo')continue;
-      const st=step,txt=lookAlike(data.text),bf=brandFuzzy(txt),mf=modelFuzzy(txt);
+      const st=step,txt=lookAlike(data.text),bf=brandFuzzy(txt),mf=st==='modelo'?(modelFromCat(data.text,curMarca())||modelFuzzy(txt)):'';
       const ws=(data.words||[]).map(x=>({t:String(x.text).toUpperCase().replace(/^[^A-Z0-9]+|[^A-Z0-9]+$/g,''),c:x.confidence,b:x.bbox}))
         .filter(x=>x.b&&x.c>=55&&(x.t.length>=3||(st==='modelo'&&x.t.length>=1&&x.c>=75))).sort((a,b)=>b.c-a.c).slice(0,14);
       const score=ws.reduce((a,x)=>a+x.c*x.t.length,0)+(bf?2000:0)+(mf?1000:0);
       wSc[ci]=wSc[ci]?wSc[ci]*.5+score*.5:score;wBest=wSc.indexOf(Math.max(...wSc));
       if(ci===wBest&&ws.length){
         words=ws.map(x=>{let x0=x.b.x0/W,x1=x.b.x1/W,y0=x.b.y0/H,y1=x.b.y1/H;if(rot===180)[x0,x1,y0,y1]=[1-x1,1-x0,1-y1,1-y0];
-          const lt=lookAlike(x.t);return{t:x.t,x:WR[0]+x0*WR[2],y:WR[1]+y0*WR[3],w:(x1-x0)*WR[2],h:(y1-y0)*WR[3],k:st==='marca'?!!brandFuzzy(lt):!!modelFuzzy(lt)}});
+          const lt=lookAlike(x.t);return{t:x.t,x:WR[0]+x0*WR[2],y:WR[1]+y0*WR[3],w:(x1-x0)*WR[2],h:(y1-y0)*WR[3],k:st==='marca'?!!brandFuzzy(lt):(isModelTok(x.t,curMarca())||!!modelFuzzy(lt))}});
         wordsT=Date.now();drawWords();
         if(st==='marca'&&bf&&!mManual&&document.activeElement!==sMarca&&sMarca.value!==bf){sMarca.value=bf;updOk()}
         if(st==='modelo'&&mf&&!moManual&&document.activeElement!==sModelo&&sModelo.value!==mf){sModelo.value=mf;updOk()}
@@ -408,11 +419,11 @@ const nk=x=>String(x).toLowerCase().replace(/[^a-z0-9]/g,'');
 const LISTS={
   medida:()=>uniq([...invVals('medida').sort(cmpMed),...COMMON]),
   marca:()=>uniq([...invVals('marca').sort(),...BR.map(x=>x[1])]),
-  modelo:br=>uniq([...(br?invVals('modelo',v=>v.marca===br).sort():[]),...invVals('modelo').sort(),...MO.map(x=>x[1])]),
+  modelo:br=>uniq([...(br?invVals('modelo',v=>v.marca===br).sort():[]),...(CAT[br]||[]),...(CAT[br]?[]:[...invVals('modelo').sort(),...MO.map(x=>x[1]),...(CATALL||(CATALL=uniq(Object.values(CAT).flat())))])]),
   ubic:()=>invVals('ubic').sort(),
   buscar:()=>uniq([...invVals('medida').sort(cmpMed),...invVals('marca'),...invVals('modelo'),...invVals('ubic')])};
 function suggest(input,box,kind,ctx){
-  const show=()=>{const qv=nk(input.value);if(kind==='buscar'&&!qv){box.hidden=true;return}const all=LISTS[kind](ctx?title(ctx()):'');
+  const show=()=>{const qv=nk(input.value);if(kind==='buscar'&&!qv){box.hidden=true;return}const all=LISTS[kind](ctx?normMarca(ctx()):'');
     const res=(qv?[...all.filter(x=>nk(x).startsWith(qv)),...all.filter(x=>!nk(x).startsWith(qv)&&nk(x).includes(qv))]:all).filter(x=>nk(x)!==qv).slice(0,10);
     box.innerHTML=res.map(x=>`<button type="button" data-v="${esc(x)}">${esc(x)}</button>`).join('');box.hidden=!res.length;box._in=input};
   input.addEventListener('focus',show);input.addEventListener('input',show);
@@ -423,6 +434,13 @@ function suggest(input,box,kind,ctx){
 suggest(sUbic,$('#sSug'),'ubic');suggest(sMarca,$('#sSug'),'marca');suggest(sModelo,$('#sSug'),'modelo',()=>sMarca.value);
 suggest($('#fMed'),$('#fSug'),'medida');suggest($('#fMar'),$('#fSug'),'marca');suggest($('#fMod'),$('#fSug'),'modelo',()=>$('#fMar').value);
 suggest($('#q'),$('#qSug'),'buscar');
+
+fetch('catalogo.json').then(r=>r.json()).then(j=>{
+  for(const b of j.marcas||[]){const k=b.replace(/[^a-z]/gi,'').toUpperCase();if(k.length<3)continue;const e=BR.find(x=>x[0]===k);if(e)e[1]=b;else BR.push([k,b])}
+  for(const [b,ms] of Object.entries(j.modelos||{}))CAT[normMarca(b)]=ms;CATALL=null;
+  for(const m of j.medidas||[])if(!COMMON.includes(m))COMMON.push(m);
+  $('#ver').textContent='Versión '+VERSION+' · catálogo: '+BR.length+' marcas, '+Object.values(CAT).reduce((a,v)=>a+v.length,0)+' modelos';
+}).catch(()=>{});
 
 /* ---------- Sin conexión ---------- */
 addEventListener('online',updQueue);addEventListener('offline',updQueue);
