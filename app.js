@@ -1,5 +1,5 @@
 'use strict';
-const VERSION='1.1.0';
+const VERSION='1.1.1';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
@@ -312,7 +312,7 @@ $('#wipe').onclick=e=>{const b=e.currentTarget;if(!b.classList.contains('sure'))
 
 /* ---------- Sin conexión ---------- */
 addEventListener('online',updQueue);addEventListener('offline',updQueue);
-if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').then(reg=>{
+if('serviceWorker' in navigator){const had=!!navigator.serviceWorker.controller;let rl=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(had&&!rl&&scan.hidden){rl=true;location.reload()}});navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(reg=>{
   reg.addEventListener('updatefound',()=>{const w=reg.installing;w&&w.addEventListener('statechange',()=>{if(w.state==='installed'&&navigator.serviceWorker.controller)toast('App actualizada. Ciérrala y ábrela para ver lo nuevo.')})})}).catch(()=>{})}
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
 updQueue();render();
