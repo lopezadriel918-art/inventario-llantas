@@ -11,120 +11,122 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#fff,#111);--ink:light-dark(#141414,#f1f1f1);--mut:light-dark(#5f5f5f,#a8a8a8);--line:light-dark(#e2e2e2,#2b2b2b);--card:light-dark(#f3f3f3,#1c1c1c);--y:#ffcc00;--yi:#141414;--warn:light-dark(#b42318,#ff8a7a);--ok:#1f9d55}
+:root{color-scheme:light dark;--bg:light-dark(#fff,#111);--ink:light-dark(#141414,#f1f1f1);--mut:light-dark(#666,#a3a3a3);--line:light-dark(#e4e4e4,#2b2b2b);--card:light-dark(#f3f3f3,#1c1c1c);--y:#ffcc00;--yi:#141414;--warn:light-dark(#b42318,#ff8a7a);--ok:#1f9d55}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,"SF Pro Text",system-ui,sans-serif;overflow-x:clip}
-.wrap{max-width:720px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 12px) max(4vw,14px) calc(env(safe-area-inset-bottom) + 90px)}
-.cond{font-family:"Avenir Next Condensed","Arial Narrow",sans-serif;font-weight:800;letter-spacing:-.01em}
-h1{font-size:34px;line-height:1;margin:0}
-h2{font-size:22px;line-height:1.1;margin:0}
-.top{display:flex;align-items:flex-end;justify-content:space-between;gap:10px}
-.net{font-size:13px;font-weight:600;padding:4px 10px;border-radius:99px;background:var(--card);color:var(--mut);white-space:nowrap}
-.net.off{background:#3a2a00;color:var(--y)}
-.stats{display:flex;gap:16px;margin:6px 0 12px;color:var(--mut);font-size:15px}
-.stats b{font-size:24px;color:var(--ink);margin-right:3px}
-button,.btn{font:inherit;font-weight:700;min-height:48px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 14px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:640px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 16px) max(5vw,16px) calc(env(safe-area-inset-bottom) + 40px)}
+[hidden]{display:none!important}
+h1{font-size:30px;line-height:1.1;margin:0;font-weight:800}
+h2{font-size:20px;line-height:1.2;margin:0;font-weight:800}
+.sum{color:var(--mut);margin:2px 0 16px}
+button,.btn{font:inherit;font-weight:700;min-height:48px;border-radius:14px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 14px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px}
 button:disabled{opacity:.45}
 .go{background:var(--y);color:var(--yi);border:0}
+.big{width:100%;min-height:88px;font-size:24px;font-weight:800}
+.big svg{width:30px;height:30px}
 input,select,textarea{font:inherit;font-size:16px;min-height:48px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 12px;width:100%}
-textarea{padding:10px 12px;min-height:110px}
-.loc{display:flex;gap:8px;align-items:center;margin-bottom:10px}
-.loc span{font-size:14px;color:var(--mut);flex:none}
-.main{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:10px}
-.cam{min-height:100px;font-size:24px;flex-direction:column;background:var(--y);color:var(--yi);border:0}
-.cam svg,.gal svg{width:30px;height:30px}
-.gal{min-height:100px;flex-direction:column;font-size:17px}
-.tip{font-size:14px;color:var(--mut);margin:8px 2px 0}
-.type{display:flex;gap:8px;margin-top:12px}
-.queue{margin-top:12px;border-radius:12px;background:var(--card);padding:10px 12px;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
-.queue[hidden]{display:none}
+textarea{padding:10px 12px;min-height:96px}
+.tip{font-size:14px;color:var(--mut);margin:8px 2px 0;text-align:center}
+.queue{margin-top:12px;border-radius:12px;background:var(--card);padding:10px 12px;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;font-size:14px}
 .pend{margin-top:14px;border:2px solid var(--y);border-radius:14px;padding:12px}
-.pend[hidden]{display:none}
 .pnote{font-size:14px;color:var(--mut);margin:6px 0}
 .pi{border-top:1px solid var(--line);padding:10px 0;display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:6px}
 .pi.chk .pm{border-color:var(--warn);border-width:2px}
 .pi .meta{grid-column:1/-1;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .pi .meta select{width:auto;flex:1 1 120px}
 .tag{font-size:13px;color:var(--mut)}
-.prow{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
-.prow button{flex:1 1 130px}
-.qty{display:flex;align-items:center;gap:2px}
+.prow{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.prow button{flex:1 1 130px}
+.qty{display:flex;align-items:center;gap:2px;flex:none}
 .qty button{width:44px;padding:0;font-size:22px}
-.qty output{min-width:40px;text-align:center;font-size:22px;font-weight:800;font-variant-numeric:tabular-nums}
-.lh{display:flex;gap:8px;align-items:center;margin:24px 0 4px}
-.lh h2{flex:none}
-.grp{border-bottom:2px solid var(--line);padding:10px 0}
+.qty output{min-width:38px;text-align:center;font-size:20px;font-weight:800;font-variant-numeric:tabular-nums}
+.lh{display:flex;gap:10px;align-items:center;margin:26px 0 4px}.lh h2{flex:none}
+.grp{border-bottom:1px solid var(--line);padding:12px 0}
 .gh{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
-.gh b{font-size:30px;line-height:1}
+.gh b{font-size:26px;line-height:1;font-weight:800;letter-spacing:-.01em}
 .gh span{font-weight:700;color:var(--mut);white-space:nowrap}
-.sub{margin:8px 0 0 2px}
-.sh{display:flex;justify-content:space-between;font-weight:700;font-size:15px}
-.sh i{font-style:normal;color:var(--mut);font-weight:600}
-.lr{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px;align-items:center;padding:4px 0 4px 12px;border-left:3px solid var(--y);margin-top:4px}
-.lr span{font-size:14px;color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.lr.zero .qty output{color:var(--warn)}
+.lr{display:flex;gap:6px;align-items:center;justify-content:space-between;padding-top:6px}
+.lr>span{font-size:14px;color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.lr.zero output{color:var(--warn)}
 .x{font-size:13px;min-height:44px;padding:0 10px;color:var(--mut)}
 .x.sure{color:var(--warn);border-color:var(--warn)}
 .empty{padding:26px 4px;color:var(--mut);text-align:center}
-details{margin-top:14px;border-radius:12px;background:var(--card);padding:0 12px}
-summary{min-height:48px;display:flex;align-items:center;font-weight:700;cursor:pointer}
-details>div{padding:0 0 12px;display:grid;gap:8px}
-.row2{display:flex;gap:8px;flex-wrap:wrap}.row2>*{flex:1 1 140px}
+details{margin-top:22px;border-radius:14px;background:var(--card);padding:0 12px}
+summary{min-height:52px;display:flex;align-items:center;font-weight:700;cursor:pointer}
+details>div{padding:0 0 14px;display:grid;gap:8px}
+details h3{font-size:14px;margin:10px 0 0;color:var(--mut);font-weight:700}
+.row2{display:flex;gap:8px;flex-wrap:wrap}.row2>*{flex:1 1 130px}
 .small{font-size:13px;color:var(--mut);margin:0}
-.dock{position:fixed;left:0;right:0;bottom:0;padding:8px max(4vw,14px) calc(env(safe-area-inset-bottom) + 8px);background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(10px);border-top:1px solid var(--line);display:flex;gap:8px;justify-content:center}
-.dock button{flex:1;max-width:220px}
 .ok{position:fixed;inset:0;display:grid;place-items:center;background:#0008;z-index:9;padding:20px}
-.ok[hidden]{display:none}
 .okc{background:var(--ok);color:#fff;border-radius:20px;padding:22px 20px;width:min(90vw,380px);text-align:center;animation:pop .25s ease-out}
-.okc svg{width:56px;height:56px}
-.okc p{margin:6px 0 0;font-size:15px;opacity:.95}
+.okc svg{width:56px;height:56px}.okc p{margin:6px 0 0;font-size:15px}
 @keyframes pop{from{transform:scale(.85);opacity:0}}
-.toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 76px);transform:translateX(-50%);width:min(92vw,520px);background:var(--ink);color:var(--bg);border-radius:12px;padding:8px 8px 8px 14px;display:flex;gap:10px;align-items:center;justify-content:space-between;z-index:8}
-.toast[hidden]{display:none}
+.toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 16px);transform:translateX(-50%);width:min(92vw,520px);background:var(--ink);color:var(--bg);border-radius:12px;padding:8px 8px 8px 14px;display:flex;gap:10px;align-items:center;justify-content:space-between;z-index:12}
 .toast button{background:transparent;color:var(--y);border:0;min-height:40px}
+/* Escáner */
+#scan{position:fixed;inset:0;background:#000;color:#fff;z-index:10;color-scheme:dark}
+#vid{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.guide{position:absolute;left:5%;width:90%;top:35%;height:30%;border:3px solid var(--y);border-radius:14px;box-shadow:0 0 0 100vmax #0007;transition:border-color .15s}
+#scan.hit .guide{border-color:#35d07f;border-width:6px}
+.stop,.sbot{position:absolute;left:0;right:0;padding:10px max(4vw,12px);display:grid;gap:8px}
+.stop{top:0;padding-top:calc(env(safe-area-inset-top) + 10px);grid-template-columns:1fr 1fr}
+.stop input{background:#000a;color:#fff;border-color:#fff5}
+.stop input::placeholder{color:#ccc}
+.sbot{bottom:0;padding-bottom:calc(env(safe-area-inset-bottom) + 12px);background:linear-gradient(#0000,#000c 40%)}
+#sSt{font-size:22px;font-weight:800;text-align:center;margin:0;text-shadow:0 1px 4px #000}
+.last{background:#35d07f;color:#06210f;border-radius:14px;padding:8px 8px 8px 14px;display:flex;align-items:center;justify-content:space-between;gap:8px;font-weight:700}
+.last div{display:flex;gap:6px}
+.last button{background:#06210f;color:#fff;border:0;min-height:44px}
+.sbtn{display:flex;gap:8px}.sbtn button{flex:1;background:#222c;color:#fff;border-color:#fff4}
+.sbtn .end{background:var(--y);color:var(--yi);border:0}
 @media(max-width:400px){.pi{grid-template-columns:1fr}}
-@media(prefers-reduced-motion:reduce){.okc{animation:none}}
+@media(prefers-reduced-motion:reduce){.okc{animation:none}.guide{transition:none}}
 </style></head><body>
 <div class="wrap">
-<div class="top"><h1 class="cond">Inventario de llantas</h1><span class="net" id="net">En línea</span></div>
-<div class="stats"><span><b class="cond" id="pz">0</b>piezas</span><span><b class="cond" id="md">0</b>medidas</span><span><b class="cond" id="ub">0</b>lugares</span></div>
+<h1>Llantas</h1>
+<p class="sum" id="sum">0 piezas</p>
 
-<div class="loc"><span>Ubicación</span><input id="ubic" list="ubics" placeholder="Ej. Estante A, Bodega 2" autocomplete="off"><datalist id="ubics"></datalist></div>
-
-<div class="main">
-  <label class="btn cam cond"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="4"/></svg>Foto de llanta<input id="cam" type="file" accept="image/*" capture="environment" hidden></label>
-  <label class="btn gal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m3 16 5-5 5 5 3-3 5 5"/></svg>Galería<input id="gal" type="file" accept="image/*" multiple hidden></label>
-</div>
-<p class="tip">Prende el flash y toma de cerca la medida del costado. Para ver el piso, que salga también la banda. Sin señal, las fotos se guardan y se leen después.</p>
-
-<form class="type" id="form"><input id="txt" autocomplete="off" placeholder="205/55R16 x4 Michelin 70%" aria-label="Medida, cantidad, marca y piso"><button class="go" type="submit">Agregar</button></form>
-<p class="tip">Para dictar, usa el micrófono del teclado: "205 55 16, cuatro piezas, Michelin, media vida".</p>
+<button class="go big" id="start"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="4"/></svg>Iniciar cámara</button>
+<p class="tip">Apunta a la medida de la llanta. Se agrega sola, sin internet.</p>
+<input id="cam" type="file" accept="image/*" capture="environment" hidden>
 
 <div class="queue" id="queue" hidden><span id="qT"></span><button class="go" id="qGo">Leer ahora</button></div>
 <section class="pend" id="pend" hidden></section>
 
-<div class="lh"><h2 class="cond">Existencias</h2><input id="q" type="search" placeholder="Buscar medida, marca o lugar" aria-label="Buscar"></div>
+<div class="lh"><h2>Existencias</h2><input id="q" type="search" placeholder="Buscar" aria-label="Buscar medida, marca o lugar"></div>
 <div id="list"></div>
 
-<details id="imp"><summary>Importar otro inventario</summary><div>
-  <p class="small">Excel, CSV o texto: suma todo a lo que ya tienes. También una foto de una lista en papel (necesita señal).</p>
+<details id="mas"><summary>Más opciones</summary><div>
+  <h3>Escribir o dictar una medida</h3>
+  <form class="row2" id="form"><input id="txt" autocomplete="off" placeholder="205/55R16 x4 Michelin 70%" aria-label="Medida, cantidad, marca y piso"><button class="go" type="submit" style="flex:0 0 auto">Agregar</button></form>
+  <h3>Importar otro inventario (Excel, CSV o foto de una lista)</h3>
   <label class="btn">Elegir archivo<input id="impF" type="file" accept=".csv,.tsv,.txt,.xlsx,.xls,.json,image/*" hidden></label>
-  <textarea id="impT" placeholder="O pega aquí la lista, un renglón por medida&#10;205/55R16 4 Michelin Estante A"></textarea>
+  <textarea id="impT" placeholder="O pega aquí la lista, un renglón por medida"></textarea>
   <button id="impGo">Revisar lo pegado</button>
-</div></details>
-
-<details id="cfg"><summary>Ajustes y respaldo</summary><div>
-  <p class="small">Clave de la API de Claude (console.anthropic.com → API Keys). Se guarda solo en este iPhone. Sin clave, solo se usa el lector del teléfono.</p>
+  <h3>Sacar el inventario</h3>
+  <div class="row2"><button id="exp" class="go">Exportar a Excel</button><button id="bak">Guardar respaldo</button></div>
+  <label class="btn">Restaurar respaldo<input id="bakF" type="file" accept=".json,application/json" hidden></label>
+  <h3>Lectura detallada con Claude (opcional, necesita señal)</h3>
+  <p class="small">Lee también marca, piso y llantas iguales sin etiqueta. Pega tu clave de console.anthropic.com; se guarda solo en este iPhone.</p>
   <input id="key" type="password" placeholder="sk-ant-..." autocomplete="off">
   <select id="model"><option value="claude-sonnet-5-5">Precisión (Sonnet)</option><option value="claude-haiku-5-5">Ahorro (Haiku)</option></select>
-  <div class="row2"><button id="bak">Guardar respaldo</button><label class="btn">Restaurar respaldo<input id="bakF" type="file" accept=".json,application/json" hidden></label></div>
+  <h3>Cuidado</h3>
   <button id="wipe" class="x">Borrar todo el inventario</button>
   <p class="small" id="ver"></p>
 </div></details>
 </div>
 
-<div class="dock"><button id="undo" disabled>Deshacer</button><button id="exp" class="go">Exportar</button></div>
+<div id="scan" hidden>
+  <video id="vid" playsinline muted autoplay></video>
+  <div class="guide"></div>
+  <div class="stop"><input id="sUbic" placeholder="Lugar (Estante A)" autocomplete="off" aria-label="Lugar"><input id="sMarca" placeholder="Marca (opcional)" autocomplete="off" aria-label="Marca"></div>
+  <div class="sbot">
+    <p id="sSt">Abriendo cámara…</p>
+    <div class="last" id="sLast" hidden><span id="sLastT"></span><div><button id="sPlus">+1</button><button id="sUndo">Deshacer</button></div></div>
+    <div class="sbtn"><button id="sTorch" hidden>Linterna</button><button id="sFoto" hidden>Foto detallada</button><button class="end" id="sEnd">Terminar</button></div>
+  </div>
+</div>
+
 <div class="toast" id="toast" hidden><span id="toastT"></span><button id="toastU">Deshacer</button></div>
-<div class="ok" id="ok" hidden><div class="okc"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><path d="m7 12.5 3.2 3.2L17 9"/></svg><h2 class="cond">Agregadas correctamente</h2><p id="okT"></p></div></div>
+<div class="ok" id="ok" hidden><div class="okc"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><path d="m7 12.5 3.2 3.2L17 9"/></svg><h2>Agregadas correctamente</h2><p id="okT"></p></div></div>
 <script src="app.js"></script>
 </body></html>

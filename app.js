@@ -1,8 +1,9 @@
 'use strict';
-const VERSION='1.0.0';
+const VERSION='1.1.0';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
 /* ---------- Reglas de llantas ---------- */
 const BRANDS=['michelin','bridgestone','goodyear','pirelli','continental','firestone','hankook','yokohama','toyo','bfgoodrich','bf goodrich','kumho','general','dunlop','falken','nexen','sumitomo','cooper','euzkadi','tornel','westlake','triangle','linglong','maxxis','nitto','kelly','uniroyal','laufenn','sailun','goodride','kenda','double coin','chaoyang','aeolus','hercules','mirage','ovation','atlas','landsail','kapsen','roadmaster','ironman','dextero','jk tyre','mastercraft','achilles','federal','gt radial','giti','marshal','zeta','winrun','haida','three-a','rapid','fortune','arisun','roadx','delinte','blackhawk','sunfull','wanli','austone','comforser','lassa','petlas','vredestein','barum','fullrun','aptany','nankang','gremax','joyroad','annaite','doublestar','zmax','tracmax','hifly','minerva','davanti','nereus'];
@@ -18,6 +19,9 @@ function findSizes(t){
   for(const [re,f] of pats){let m;while((m=re.exec(s))){const w=+(m[2]||0);if(f===pats[0][1]&&(w<125||w>395))continue;if(!out.some(o=>m.index<o.end&&m.index+m[0].length>o.start))out.push({start:m.index,end:m.index+m[0].length,medida:f(m)})}}
   return out.sort((a,b)=>a.start-b.start).map(o=>({...o,src:s}));
 }
+const RINES=[12,13,14,15,16,17,17.5,18,19,19.5,20,21,22,22.5,24,24.5];
+// Para la cámara en vivo: solo medidas que existen de verdad, para no agregar lecturas falsas
+function plausible(m){const a=m.match(/^(?:P|LT)?(\d{3})\/(\d{2})R([\d.]+)$/);if(!a)return true;const w=+a[1],p=+a[2],r=+a[3];return w%10===5&&w>=145&&w<=335&&p%5===0&&p>=25&&p<=85&&RINES.includes(r)}
 const normMedida=m=>{const f=findSizes(m||'');return f.length?f[0].medida:String(m||'').trim().toUpperCase()};
 function brandIn(t){const l=' '+String(t).toLowerCase().replace(/[.,;]/g,' ')+' ';let best='';for(const b of BRANDS)if(l.includes(' '+b+' ')&&b.length>best.length)best=b;return best?(best.replace(' ','')==='bfgoodrich'?'BFGoodrich':title(best)):''}
 function qtyIn(t){const u=String(t).toUpperCase();let m=u.match(/(?:\bX|\bPOR|\*)\s*(\d{1,4})\b/)||u.match(/\b(\d{1,4})\s*(?:PIEZAS?|PZAS?|PZ|LLANTAS?|UNIDADES?|U)\b/);if(m)return +m[1];
@@ -39,16 +43,18 @@ const keyOf=(m,b,p,u)=>[m,b||'-',p||'?',u||'-'].join('|').toLowerCase();
 
 /* ---------- Estado ---------- */
 let inv=LS.get('llantas.inv',{});let undoStack=[];let pend=[];let pendNote='';let pendTitle='';let q='';
-const ubicIn=$('#ubic');ubicIn.value=LS.get('llantas.ubic','');
-ubicIn.addEventListener('change',()=>LS.set('llantas.ubic',ubicIn.value.trim()));
+const sUbic=$('#sUbic'),sMarca=$('#sMarca');sUbic.value=LS.get('llantas.ubic','');sMarca.value=LS.get('llantas.marca','');
+sUbic.addEventListener('change',()=>LS.set('llantas.ubic',sUbic.value.trim()));
+sMarca.addEventListener('change',()=>LS.set('llantas.marca',sMarca.value.trim()));
+const curUbic=()=>sUbic.value.trim();
 $('#key').value=LS.get('llantas.key','');$('#model').value=LS.get('llantas.model','claude-sonnet-5-5');
 $('#key').addEventListener('change',e=>{LS.set('llantas.key',e.target.value.trim());updQueue()});
 $('#model').addEventListener('change',e=>LS.set('llantas.model',e.target.value));
-$('#ver').textContent='Versión '+VERSION+' · funciona sin señal';
+$('#ver').textContent='Versión '+VERSION;
 const save=()=>LS.set('llantas.inv',inv);
 
 function put(id,item){if(item)inv[id]=item;else delete inv[id]}
-function apply(items,label){
+function apply(items,silent){
   const step=[];let total=0;const lines=[];
   for(const it of items){const medida=normMedida(it.medida);if(!medida)continue;
     const marca=title(it.marca),piso=normPiso(it.piso),ubic=String(it.ubic||'').trim(),n=Math.max(1,Math.round(+it.cantidad||1));
@@ -56,22 +62,21 @@ function apply(items,label){
     put(id,{medida,marca,piso,ubic,cantidad:(prev?prev.cantidad:0)+n,t:Date.now()});total+=n;lines.push(n+' × '+medida+(marca?' '+marca:''));
   }
   if(!step.length)return 0;
-  undoStack.push(step);if(undoStack.length>40)undoStack.shift();save();render();
-  showOk(total,lines,label);return step.length;
+  undoStack.push(step);if(undoStack.length>60)undoStack.shift();save();render();
+  if(!silent)showOk(total,lines);return step.length;
 }
-function undo(){const step=undoStack.pop();if(!step)return;for(const {id,prev} of [...step].reverse())put(id,prev);save();render();$('#toast').hidden=true;toast('Se deshizo el último cambio')}
+function undo(){const step=undoStack.pop();if(!step)return;for(const {id,prev} of [...step].reverse())put(id,prev);save();render();toast('Se deshizo el último cambio')}
 function change(id,d){const v=inv[id];if(!v)return;undoStack.push([{id,prev:{...v}}]);put(id,{...v,cantidad:Math.max(0,v.cantidad+d),t:Date.now()});save();render()}
 
-let okT;function showOk(total,lines,label){
-  $('#okT').textContent=(label?label+': ':'')+total+(total===1?' pieza':' piezas')+(lines.length<=4?' — '+lines.join(', '):' en '+lines.length+' renglones');
-  $('#ok').hidden=false;try{navigator.vibrate&&navigator.vibrate(60)}catch(e){}
-  clearTimeout(okT);okT=setTimeout(()=>{$('#ok').hidden=true;toast('Puedes deshacer si algo salió mal',true)},1600);
+let okT;function showOk(total,lines){
+  $('#okT').textContent=total+(total===1?' pieza':' piezas')+(lines.length<=4?' — '+lines.join(', '):' en '+lines.length+' renglones');
+  $('#ok').hidden=false;clearTimeout(okT);okT=setTimeout(()=>{$('#ok').hidden=true;toast('Listo',true)},1500);
 }
 $('#ok').onclick=()=>{$('#ok').hidden=true};
-let tT;function toast(t,u){$('#toastT').textContent=t;$('#toastU').hidden=!u;$('#toast').hidden=false;clearTimeout(tT);tT=setTimeout(()=>$('#toast').hidden=true,4500)}
-$('#toastU').onclick=undo;$('#undo').onclick=undo;
+let tT;function toast(t,u){$('#toastT').textContent=t;$('#toastU').hidden=!u;$('#toast').hidden=false;clearTimeout(tT);tT=setTimeout(()=>$('#toast').hidden=true,4000)}
+$('#toastU').onclick=()=>{undo()};
 
-/* ---------- Lista agrupada ---------- */
+/* ---------- Lista: ordenada por medida, sumando todos los lugares ---------- */
 const nums=m=>(String(m).match(/\d+(?:\.\d+)?/g)||[]).map(Number);
 function cmpMed(a,b){const x=nums(a),y=nums(b);const rx=x.length>=3?x[2]:x[1]||0,ry=y.length>=3?y[2]:y[1]||0;return rx-ry||(x[0]||0)-(y[0]||0)||(x[1]||0)-(y[1]||0)||a.localeCompare(b)}
 const pisoOrd=p=>{const i=PISOS.indexOf(p);return i<0?99:i};
@@ -79,40 +84,31 @@ function render(){
   const all=Object.entries(inv);
   const k=q.trim().toLowerCase().replace(/[\s\/r]/g,'');
   const vis=all.filter(([,v])=>!k||(v.medida+v.marca+v.ubic+v.piso).toLowerCase().replace(/[\s\/r]/g,'').includes(k));
-  $('#pz').textContent=all.reduce((s,[,v])=>s+(+v.cantidad||0),0);
-  $('#md').textContent=new Set(all.filter(([,v])=>v.cantidad>0).map(([,v])=>v.medida)).size;
-  $('#ub').textContent=new Set(all.map(([,v])=>v.ubic).filter(Boolean)).size;
-  const dl=[...new Set(all.map(([,v])=>v.ubic).filter(Boolean))].sort();
-  $('#ubics').innerHTML=dl.map(u=>`<option value="${esc(u)}">`).join('');
-  const groups=new Map();
-  for(const [id,v] of vis){if(!groups.has(v.medida))groups.set(v.medida,new Map());const g=groups.get(v.medida);const sk=(v.marca||'')+'|'+v.piso;if(!g.has(sk))g.set(sk,[]);g.get(sk).push([id,v])}
+  const pz=all.reduce((s,[,v])=>s+(+v.cantidad||0),0),md=new Set(all.filter(([,v])=>v.cantidad>0).map(([,v])=>v.medida)).size;
+  $('#sum').textContent=pz+(pz===1?' pieza':' piezas')+' · '+md+(md===1?' medida':' medidas');
+  const groups=new Map();for(const e of vis){const m=e[1].medida;if(!groups.has(m))groups.set(m,[]);groups.get(m).push(e)}
   const meds=[...groups.keys()].sort(cmpMed);
-  $('#list').innerHTML=meds.length?meds.map(m=>{const g=groups.get(m);let tot=0;
-    const subs=[...g.entries()].sort(([a],[b])=>{const[ma,pa]=a.split('|'),[mb,pb]=b.split('|');return ma.localeCompare(mb)||pisoOrd(pa)-pisoOrd(pb)}).map(([sk,rows])=>{
-      const [marca,piso]=sk.split('|');const st=rows.reduce((s,[,v])=>s+v.cantidad,0);tot+=st;
-      rows.sort(([,a],[,b])=>(a.ubic||'').localeCompare(b.ubic||''));
-      return `<div class="sub"><div class="sh"><span>${esc(marca||'Sin marca')} <i>· piso ${esc(piso==='?'?'sin revisar':piso)}</i></span><span>${st} pzs</span></div>`+
-        rows.map(([id,v])=>`<div class="lr${v.cantidad>0?'':' zero'}" data-id="${esc(id)}"><span>${esc(v.ubic||'Sin ubicación')}</span><div class="qty"><button data-a="dec" aria-label="Restar una">−</button><output>${esc(v.cantidad)}</output><button data-a="inc" aria-label="Sumar una">+</button></div><button class="x" data-a="del">Quitar</button></div>`).join('')+'</div>';
-    }).join('');
-    return `<div class="grp"><div class="gh"><b class="cond">${esc(m)}</b><span>${tot} piezas</span></div>${subs}</div>`}).join('')
-  :`<div class="empty">${all.length?'Nada coincide con la búsqueda.':'Todavía no hay llantas. Toma una foto, escribe una medida o importa tu inventario.'}</div>`;
-  $('#undo').disabled=!undoStack.length;
+  $('#list').innerHTML=meds.length?meds.map(m=>{const rows=groups.get(m).sort(([,a],[,b])=>(a.marca||'').localeCompare(b.marca||'')||pisoOrd(a.piso)-pisoOrd(b.piso)||(a.ubic||'').localeCompare(b.ubic||''));
+    const tot=rows.reduce((s,[,v])=>s+v.cantidad,0);
+    return `<div class="grp"><div class="gh"><b>${esc(m)}</b><span>${tot} ${tot===1?'pieza':'piezas'}</span></div>`+rows.map(([id,v])=>{
+      const lab=[v.marca||'Sin marca',v.piso!=='?'?'piso '+v.piso:'',v.ubic].filter(Boolean).join(' · ');
+      return `<div class="lr${v.cantidad>0?'':' zero'}" data-id="${esc(id)}"><span>${esc(lab)}</span>${v.cantidad>0?'':'<button class="x" data-a="del">Quitar</button>'}<div class="qty"><button data-a="dec" aria-label="Restar una">−</button><output>${esc(v.cantidad)}</output><button data-a="inc" aria-label="Sumar una">+</button></div></div>`}).join('')+'</div>'}).join('')
+  :`<div class="empty">${all.length?'Nada coincide con la búsqueda.':'Aún no hay llantas. Toca Iniciar cámara.'}</div>`;
 }
 $('#list').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const id=b.closest('.lr').dataset.id;const a=b.dataset.a;
   if(a==='inc')change(id,1);else if(a==='dec')change(id,-1);
-  else if(a==='del'){if(b.classList.contains('sure')){undoStack.push([{id,prev:{...inv[id]}}]);put(id,null);save();render();toast('Renglón quitado',true)}
-    else{b.classList.add('sure');b.textContent='¿Seguro?';setTimeout(()=>{b.classList.remove('sure');b.textContent='Quitar'},3000)}}});
+  else if(a==='del'){undoStack.push([{id,prev:{...inv[id]}}]);put(id,null);save();render();toast('Renglón quitado',true)}});
 $('#q').addEventListener('input',e=>{q=e.target.value;render()});
 
-/* ---------- Revisión antes de agregar ---------- */
+/* ---------- Revisión antes de agregar (importar, fotos) ---------- */
 function pendShow(items,titleTxt,note){pend=items.map(x=>({...x,medida:normMedida(x.medida),marca:title(x.marca),piso:normPiso(x.piso),cantidad:Math.max(1,Math.round(+x.cantidad||1))}));pendTitle=titleTxt;pendNote=note||'';pendRender();$('#pend').scrollIntoView({behavior:'smooth',block:'start'})}
 function pendRender(){
   const el=$('#pend');el.hidden=false;
-  el.innerHTML=`<h2 class="cond">${esc(pend.length?pendTitle:'No se encontró ninguna medida')}</h2>`+(pendNote?`<p class="pnote">${esc(pendNote)}</p>`:'')+
+  el.innerHTML=`<h2>${esc(pend.length?pendTitle:(pendTitle.endsWith('…')?pendTitle:'No se encontró ninguna medida'))}</h2>`+(pendNote?`<p class="pnote">${esc(pendNote)}</p>`:'')+
   pend.map((p,i)=>`<div class="pi${p.chk?' chk':''}" data-i="${i}"><input class="pm" value="${esc(p.medida)}" aria-label="Medida"><input class="pb" value="${esc(p.marca)}" placeholder="Marca" aria-label="Marca">
     <div class="meta"><select class="pp" aria-label="Piso">${PISOS.map(o=>`<option${o===p.piso?' selected':''} value="${o}">${o==='?'?'Piso ?':'Piso '+o}</option>`).join('')}</select>
     <div class="qty"><button data-a="pdec" aria-label="Restar">−</button><output>${esc(p.cantidad)}</output><button data-a="pinc" aria-label="Sumar">+</button></div><button class="x" data-a="prm">Quitar</button>
-    <span class="tag">${esc(p.ubic||'Sin ubicación')}${p.iguales?' · '+esc(p.iguales)+' iguales sin etiqueta':''}${p.fuente?' · '+esc(p.fuente):''}</span></div></div>`).join('')+
+    <span class="tag">${esc(p.ubic||'Sin lugar')}${p.iguales?' · '+esc(p.iguales)+' iguales sin etiqueta':''}</span></div></div>`).join('')+
   (pend.some(p=>p.chk)?'<p class="pnote">Las marcadas en rojo no se leyeron seguras: revísalas.</p>':'')+
   `<div class="prow">${pend.length?'<button class="go" data-a="padd">Agregar '+pend.reduce((s,p)=>s+p.cantidad,0)+' piezas</button>':''}<button data-a="pclose">${pend.length?'Descartar':'Cerrar'}</button></div>`;
 }
@@ -127,60 +123,104 @@ $('#pend').addEventListener('click',e=>{const b=e.target.closest('button');if(!b
 
 /* ---------- Escribir / dictar ---------- */
 $('#form').addEventListener('submit',e=>{e.preventDefault();const t=$('#txt').value.trim();if(!t)return;
-  const items=parseText(t,ubicIn.value.trim());
+  const items=parseText(t,curUbic());
   if(!items.length){toast('No encontré una medida. Ejemplo: 205/55R16 x4 Michelin');return}
   apply(items);$('#txt').value=''});
 
-/* ---------- Fotos: cola sin señal ---------- */
+/* ---------- Lector dentro del teléfono (sin internet) ---------- */
+let ocrWorker=null,ocrP=null;
+function loadScript(src){return new Promise((ok,ko)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=ko;document.head.appendChild(s)})}
+function getOcr(){return ocrP||(ocrP=(async()=>{if(!window.Tesseract)await loadScript('vendor/tesseract.min.js');
+  ocrWorker=await Tesseract.createWorker('eng',1,{workerPath:'vendor/worker.min.js',corePath:'vendor/core',langPath:'vendor/lang',workerBlobURL:false,gzip:true,cacheMethod:'none'});
+  await ocrWorker.setParameters({tessedit_char_whitelist:'0123456789/RLTPZXrx.- ',tessedit_pageseg_mode:'11'});return ocrWorker})().catch(e=>{ocrP=null;throw e}))}
+// Recorta, pasa a grises, estira el contraste (y opcionalmente invierte) para letras grabadas en hule
+function prep(src,sx,sy,sw,sh,invert,angle=0){const k=Math.min(1,1200/Math.max(sw,sh));const w=Math.max(8,Math.round(sw*k)),h=Math.max(8,Math.round(sh*k));
+  const c=document.createElement('canvas');const rot=angle%180!==0;c.width=rot?h:w;c.height=rot?w:h;const x=c.getContext('2d',{willReadFrequently:true});
+  x.translate(c.width/2,c.height/2);x.rotate(angle*Math.PI/180);x.drawImage(src,sx,sy,sw,sh,-w/2,-h/2,w,h);x.setTransform(1,0,0,1,0,0);
+  const d=x.getImageData(0,0,c.width,c.height),p=d.data,hist=new Uint32Array(256),g=new Uint8Array(p.length/4);
+  for(let i=0,j=0;i<p.length;i+=4,j++){const v=(p[i]*.3+p[i+1]*.59+p[i+2]*.11)|0;g[j]=v;hist[v]++}
+  let lo=0,hi=255,acc=0;const n=g.length;for(let v=0;v<256;v++){acc+=hist[v];if(acc>n*.02){lo=v;break}}acc=0;for(let v=255;v>=0;v--){acc+=hist[v];if(acc>n*.02){hi=v;break}}
+  const sc=255/Math.max(1,hi-lo);for(let i=0,j=0;i<p.length;i+=4,j++){let v=Math.max(0,Math.min(255,(g[j]-lo)*sc));if(invert)v=255-v;p[i]=p[i+1]=p[i+2]=v}
+  x.putImageData(d,0,0);return c}
+async function ocrBlob(blob){const w=await getOcr();const bmp=await createImageBitmap(blob);let all='';
+  for(const [iv,ang] of [[false,0],[true,0],[false,90],[false,-90]]){const {data}=await w.recognize(prep(bmp,0,0,bmp.width,bmp.height,iv,ang));all+=' '+data.text;if(findSizes(all).length)break}
+  return all}
+
+/* ---------- Cámara en vivo ---------- */
+const scan=$('#scan'),vid=$('#vid');
+let stream=null,track=null,running=false,torch=false,wake=null,actx=null;
+let cand=null,hits=0,miss=0,lastAdded=null,armed=true,lastId=null,flip=false;
+const sSt=t=>{$('#sSt').textContent=t};
+function beep(){try{const o=actx.createOscillator(),g=actx.createGain();o.frequency.value=988;g.gain.value=.2;o.connect(g);g.connect(actx.destination);o.start();o.stop(actx.currentTime+.13)}catch(e){}}
+async function startScan(){
+  try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();actx.resume()}catch(e){}
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){$('#cam').click();return}
+  scan.hidden=false;$('#sLast').hidden=true;sSt('Abriendo cámara…');cand=null;hits=0;miss=0;lastAdded=null;armed=true;
+  $('#sFoto').hidden=!LS.get('llantas.key','');
+  try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}})}
+  catch(e){scan.hidden=true;toast('No se pudo abrir la cámara. Da permiso de cámara, o toma una foto.');$('#cam').click();return}
+  vid.srcObject=stream;try{await vid.play()}catch(e){}
+  track=stream.getVideoTracks()[0];let caps={};try{caps=track.getCapabilities?track.getCapabilities():{}}catch(e){}
+  $('#sTorch').hidden=!caps.torch;torch=false;
+  try{wake=await navigator.wakeLock.request('screen')}catch(e){}
+  sSt('Preparando lector…');
+  try{await getOcr()}catch(e){sSt('No se pudo cargar el lector. Abre la app una vez con señal.');return}
+  if(scan.hidden)return;
+  sSt('Apunta a la medida');running=true;loop();
+}
+function stopScan(){running=false;try{stream&&stream.getTracks().forEach(t=>t.stop())}catch(e){}stream=null;track=null;vid.srcObject=null;try{wake&&wake.release()}catch(e){}wake=null;scan.hidden=true;render();
+  if(navigator.onLine&&LS.get('llantas.key','')&&queueN)readQueue()}
+function frameRegion(){const vw=vid.videoWidth,vh=vid.videoHeight,ew=vid.clientWidth,eh=vid.clientHeight;if(!vw||!ew)return null;
+  const s=Math.max(ew/vw,eh/vh),visW=ew/s,visH=eh/s,ox=(vw-visW)/2,oy=(vh-visH)/2;return[ox+visW*.05,oy+visH*.35,visW*.9,visH*.3]}
+async function loop(){
+  while(running){
+    const r=frameRegion();
+    if(r){try{flip=!flip;const {data}=await ocrWorker.recognize(prep(vid,r[0],r[1],r[2],r[3],flip));if(!running)break;
+      handle(findSizes(data.text).map(o=>o.medida).filter(plausible)[0])}catch(e){}}
+    await sleep(120);
+  }
+}
+function handle(m){
+  if(!m){miss++;if(miss>=3){cand=null;hits=0;if(!armed){armed=true}sSt(lastAdded?'Apunta a la siguiente':'Apunta a la medida')}return}
+  miss=0;
+  if(m===lastAdded&&!armed){sSt('Ya agregada. Pasa a la siguiente');return}
+  if(cand===m)hits++;else{cand=m;hits=1}
+  if(hits<2){sSt('Leyendo '+m+'…');return}
+  const ubic=curUbic(),marca=title(sMarca.value);
+  apply([{medida:m,marca,cantidad:1,piso:'?',ubic}],true);
+  lastId=keyOf(m,marca,'?',ubic);lastAdded=m;armed=false;cand=null;hits=0;
+  beep();scan.classList.add('hit');setTimeout(()=>scan.classList.remove('hit'),500);
+  sSt('Agregada correctamente');showLast();
+}
+function showLast(){const v=inv[lastId];if(!v){$('#sLast').hidden=true;return}$('#sLast').hidden=false;$('#sLastT').textContent=v.medida+' · llevas '+v.cantidad}
+$('#start').onclick=startScan;$('#sEnd').onclick=stopScan;
+$('#sPlus').onclick=()=>{if(lastId&&inv[lastId]){change(lastId,1);showLast();beep()}};
+$('#sUndo').onclick=()=>{undo();$('#sLast').hidden=true;lastAdded=null;armed=true;sSt('Apunta a la medida')};
+$('#sTorch').onclick=async()=>{try{torch=!torch;await track.applyConstraints({advanced:[{torch}]});$('#sTorch').textContent=torch?'Apagar linterna':'Linterna'}catch(e){$('#sTorch').hidden=true}};
+$('#sFoto').onclick=async()=>{try{const c=document.createElement('canvas');const k=Math.min(1,1568/Math.max(vid.videoWidth,vid.videoHeight));c.width=vid.videoWidth*k;c.height=vid.videoHeight*k;c.getContext('2d').drawImage(vid,0,0,c.width,c.height);
+  const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.85));await DB.add({id:Date.now()+'-'+Math.random().toString(36).slice(2,7),blob,ubic:curUbic(),t:Date.now()});await updQueue();toast('Foto guardada para leer con Claude')}catch(e){toast('No se pudo guardar la foto')}};
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&!scan.hidden)stopScan()});
+
+/* ---------- Fotos guardadas (para Claude, cuando haya señal) ---------- */
 const DB={db:null,async open(){if(this.db)return this.db;this.db=await new Promise((ok,ko)=>{const r=indexedDB.open('llantas',1);r.onupgradeneeded=()=>r.result.createObjectStore('fotos',{keyPath:'id'});r.onsuccess=()=>ok(r.result);r.onerror=()=>ko(r.error)});return this.db},
   async tx(mode,fn){const db=await this.open();return new Promise((ok,ko)=>{const t=db.transaction('fotos',mode);const s=t.objectStore('fotos');const r=fn(s);t.oncomplete=()=>ok(r&&r.result);t.onerror=()=>ko(t.error)})},
   add(o){return this.tx('readwrite',s=>s.put(o))},del(id){return this.tx('readwrite',s=>s.delete(id))},all(){return this.tx('readonly',s=>s.getAll())}};
 let queueN=0;
-async function updQueue(){try{const a=await DB.all();queueN=a.length}catch(e){queueN=0}
-  $('#queue').hidden=!queueN;
-  const key=!!LS.get('llantas.key','');const on=navigator.onLine;
-  $('#qT').textContent=queueN+(queueN===1?' foto guardada':' fotos guardadas')+(on?(key?' para leer':' — falta poner la clave de Claude en Ajustes'):' — se leen cuando haya señal');
-  $('#qGo').hidden=!(on&&key);}
+async function updQueue(){try{queueN=(await DB.all()).length}catch(e){queueN=0}
+  $('#queue').hidden=!queueN;const key=!!LS.get('llantas.key','');const on=navigator.onLine;
+  $('#qT').textContent=queueN+(queueN===1?' foto guardada':' fotos guardadas')+(on?(key?'':' — falta la clave de Claude en Más opciones'):' — se leen cuando haya señal');
+  $('#qGo').hidden=!(on&&key)}
 async function toJpeg(file,max=1568){try{const bmp=await createImageBitmap(file);const k=Math.min(1,max/Math.max(bmp.width,bmp.height));const c=document.createElement('canvas');c.width=Math.round(bmp.width*k);c.height=Math.round(bmp.height*k);c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);return await new Promise(r=>c.toBlob(b=>r(b||file),'image/jpeg',.85))}catch(e){return file}}
-
-async function onPhotos(files){
-  files=[...files];if(!files.length)return;
-  const ubic=ubicIn.value.trim();const key=LS.get('llantas.key','');
-  const recs=[];for(const f of files){const blob=await toJpeg(f);const rec={id:Date.now()+'-'+Math.random().toString(36).slice(2,7),blob,ubic,t:Date.now()};recs.push(rec);try{await DB.add(rec)}catch(e){}}
-  await updQueue();
-  if(navigator.onLine&&key){readQueue(recs.map(r=>r.id));return}
-  // Sin señal o sin clave: lector del teléfono
-  pendShow([],'Leyendo con el teléfono…','Tarda unos segundos la primera vez.');$('#pend').querySelector('.prow').hidden=true;
-  const found=[];let fail=0;
-  for(const r of recs){const t=await ocr(r.blob).catch(()=>'');const items=parseText(t,r.ubic).map(x=>({...x,cantidad:1,fuente:'lector del teléfono',chk:true}));
-    if(items.length){found.push(...dedupe(items));try{await DB.del(r.id)}catch(e){}}else fail++}
-  await updQueue();
-  pendShow(found,'Revisa lo que leyó el teléfono',(found.length?'El lector del teléfono no ve el piso ni cuenta llantas iguales; ajústalo aquí. ':'')+(fail?fail+(fail===1?' foto no se pudo leer y quedó guardada':' fotos no se pudieron leer y quedaron guardadas')+(navigator.onLine?'':' para leerse con Claude cuando haya señal')+'.':''));
-}
-function dedupe(items){const m=new Map();for(const it of items){const k=it.medida;if(!m.has(k))m.set(k,it)}return[...m.values()]}
-$('#cam').addEventListener('change',e=>{onPhotos(e.target.files);e.target.value=''});
-$('#gal').addEventListener('change',e=>{onPhotos(e.target.files);e.target.value=''});
+// Respaldo si la cámara en vivo no abre: una foto normal
+async function onPhoto(f){if(!f)return;const blob=await toJpeg(f);const ubic=curUbic();
+  pendTitle='Leyendo la foto…';pend=[];pendNote='';pendRender();$('#pend').querySelector('.prow').hidden=true;
+  const t=await ocrBlob(blob).catch(()=>'');const items=parseText(t,ubic).slice(0,1).map(x=>({...x,cantidad:1,marca:sMarca.value,chk:true}));
+  if(!items.length){try{await DB.add({id:Date.now()+'-f',blob,ubic,t:Date.now()});await updQueue()}catch(e){}}
+  pendShow(items,'Revisa la medida',items.length?'':'No se pudo leer. La foto quedó guardada para leerla con Claude cuando haya señal.')}
+$('#cam').addEventListener('change',e=>{onPhoto(e.target.files[0]);e.target.value=''});
 $('#qGo').onclick=()=>readQueue();
 
-/* ---------- Lector dentro del teléfono (Tesseract, sin internet) ---------- */
-let ocrWorker=null;
-function loadScript(src){return new Promise((ok,ko)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=ko;document.head.appendChild(s)})}
-async function getOcr(){if(ocrWorker)return ocrWorker;if(!window.Tesseract)await loadScript('vendor/tesseract.min.js');
-  ocrWorker=await Tesseract.createWorker('eng',1,{workerPath:'vendor/worker.min.js',corePath:'vendor/core',langPath:'vendor/lang',workerBlobURL:false,gzip:true,cacheMethod:'none'});
-  await ocrWorker.setParameters({tessedit_char_whitelist:'0123456789/RLTPZXrx.- ',tessedit_pageseg_mode:'11'});return ocrWorker}
-function prep(bmp,inv,angle){const max=1400,k=Math.min(1,max/Math.max(bmp.width,bmp.height));const w=Math.round(bmp.width*k),h=Math.round(bmp.height*k);
-  const c=document.createElement('canvas');const rot=angle%180!==0;c.width=rot?h:w;c.height=rot?w:h;const x=c.getContext('2d',{willReadFrequently:true});
-  x.translate(c.width/2,c.height/2);x.rotate(angle*Math.PI/180);x.drawImage(bmp,-w/2,-h/2,w,h);x.setTransform(1,0,0,1,0,0);
-  const d=x.getImageData(0,0,c.width,c.height),p=d.data,hist=new Uint32Array(256),g=new Uint8Array(p.length/4);
-  for(let i=0,j=0;i<p.length;i+=4,j++){const v=(p[i]*.3+p[i+1]*.59+p[i+2]*.11)|0;g[j]=v;hist[v]++}
-  let lo=0,hi=255,acc=0,n=g.length;for(let v=0;v<256;v++){acc+=hist[v];if(acc>n*.02){lo=v;break}}acc=0;for(let v=255;v>=0;v--){acc+=hist[v];if(acc>n*.02){hi=v;break}}
-  const sc=255/Math.max(1,hi-lo);for(let i=0,j=0;i<p.length;i+=4,j++){let v=Math.max(0,Math.min(255,(g[j]-lo)*sc));if(inv)v=255-v;p[i]=p[i+1]=p[i+2]=v}
-  x.putImageData(d,0,0);return c}
-async function ocr(blob){const w=await getOcr();const bmp=await createImageBitmap(blob);let all='';
-  for(const [inv,ang] of [[false,0],[true,0],[false,90],[false,-90]]){const {data}=await w.recognize(prep(bmp,inv,ang));all+=' '+data.text;if(findSizes(all).length)break}
-  return all}
-
-/* ---------- Claude (cuando hay señal) ---------- */
+/* ---------- Claude (opcional, con señal) ---------- */
 const PROMPT_FOTO='Eres experto en llantas de una llantera en México. La foto es de llantas en una bodega, quizá con poca luz, flash o borrosa. Agrupa las llantas iguales (misma medida, marca y piso) y para cada grupo da: medida leída del costado (formatos 205/55R16, P215/65R15, LT265/75R16, 31x10.50R15, 11R22.5, 295/80R22.5; ignora índices de carga/velocidad y DOT), marca, cantidad (cuenta todas, incluso apiladas o parcialmente visibles), piso (vida de la banda: "Nueva" si tiene etiqueta, pelitos/rebabas o banda completa; si no "90%","80%","70%","60%","50%","40%","30%","20%" o "Lisa"; "?" si no se ve la banda), iguales (cuántas del grupo NO tienen etiqueta ni medida visible pero son claramente iguales a las que sí: mismo dibujo, ancho y rin), seguro (false si algún dígito de la medida es dudoso). No inventes medidas. Responde SOLO JSON: {"llantas":[{"medida":"205/55R16","marca":"Michelin","cantidad":4,"piso":"70%","iguales":2,"seguro":true}],"nota":"frase corta en español si algo no se leyó o cómo tomar mejor la foto"}';
 const PROMPT_LISTA='Esta imagen es un inventario de llantas (lista en papel, pizarrón o pantalla). Extrae cada renglón. Responde SOLO JSON: {"llantas":[{"medida":"205/55R16","marca":"Michelin","cantidad":4,"piso":"?","ubic":""}],"nota":""}. Medida en formato 205/55R16. Si no hay cantidad pon 1. No inventes.';
 const b64=b=>new Promise((ok,ko)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]);r.onerror=ko;r.readAsDataURL(b)});
@@ -190,24 +230,23 @@ async function claude(blobs,prompt){
   let r;try{r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
     body:JSON.stringify({model:LS.get('llantas.model','claude-sonnet-5-5'),max_tokens:2000,messages:[{role:'user',content:[...imgs.map(d=>({type:'image',source:{type:'base64',media_type:'image/jpeg',data:d}})),{type:'text',text:prompt}]}]})})}
   catch(e){throw{code:'offline'}}
-  if(!r.ok){const j=await r.json().catch(()=>({}));throw{code:r.status===401?'badkey':r.status===429||r.status===529?'busy':r.status===400&&/credit|balance/i.test(j?.error?.message||'')?'credit':'error',msg:j?.error?.message}}
+  if(!r.ok){const j=await r.json().catch(()=>({}));throw{code:r.status===401?'badkey':r.status===429||r.status===529?'busy':r.status===400&&/credit|balance/i.test(j?.error?.message||'')?'credit':'error'}}
   const j=await r.json();const t=(j.content||[]).filter(c=>c.type==='text').map(c=>c.text).join('');
   const a=t.indexOf('{'),z=t.lastIndexOf('}');if(a<0)throw{code:'json'};return JSON.parse(t.slice(a,z+1));
 }
-const ERR={nokey:'Falta la clave de Claude en Ajustes.',offline:'Sin señal. Las fotos quedan guardadas.',badkey:'La clave de Claude no es válida; revísala en Ajustes.',busy:'Claude está ocupado; intenta en un momento.',credit:'Tu cuenta de la API de Claude no tiene saldo.',json:'No se pudo interpretar la respuesta; intenta otra vez.',error:'No se pudo leer la foto; intenta otra vez.'};
+const ERR={nokey:'Falta la clave de Claude en Más opciones.',offline:'Sin señal. Las fotos quedan guardadas.',badkey:'La clave de Claude no es válida.',busy:'Claude está ocupado; intenta en un momento.',credit:'Tu cuenta de la API de Claude no tiene saldo.',json:'No se pudo interpretar la respuesta; intenta otra vez.',error:'No se pudo leer la foto; intenta otra vez.'};
 let reading=false;
-async function readQueue(ids){
+async function readQueue(){
   if(reading)return;reading=true;$('#qGo').disabled=true;
   let recs=[];try{recs=await DB.all()}catch(e){}
-  if(ids)recs=recs.filter(r=>ids.includes(r.id));
-  const found=[];const notes=[];let done=0,err='';
-  pendShow([],'Leyendo con Claude…',recs.length+(recs.length===1?' foto':' fotos'));$('#pend').querySelector('.prow').hidden=true;
+  const found=[],notes=[];let done=0,err='';
+  pendTitle='Leyendo con Claude…';pend=[];pendNote=recs.length+(recs.length===1?' foto':' fotos');pendRender();$('#pend').querySelector('.prow').hidden=true;
   for(const r of recs){
     try{const j=await claude([r.blob],PROMPT_FOTO);const l=Array.isArray(j&&j.llantas)?j.llantas:[];
-      for(const x of l)if(x&&x.medida)found.push({medida:x.medida,marca:x.marca||'',cantidad:x.cantidad,piso:x.piso,ubic:r.ubic,iguales:+x.iguales||0,chk:x.seguro===false,fuente:'Claude'});
+      for(const x of l)if(x&&x.medida)found.push({medida:x.medida,marca:x.marca||'',cantidad:x.cantidad,piso:x.piso,ubic:r.ubic,iguales:+x.iguales||0,chk:x.seguro===false});
       if(j&&j.nota)notes.push(String(j.nota));await DB.del(r.id);done++;
-      $('#pend').querySelector('.pnote')&&($('#pend').querySelector('.pnote').textContent=done+' de '+recs.length+' leídas');
-    }catch(e){err=ERR[e&&e.code]||ERR.error;if(e&&(e.code==='offline'||e.code==='badkey'||e.code==='credit'||e.code==='nokey'))break}
+      const pn=$('#pend').querySelector('.pnote');if(pn)pn.textContent=done+' de '+recs.length+' leídas';
+    }catch(e){err=ERR[e&&e.code]||ERR.error;if(e&&['offline','badkey','credit','nokey'].includes(e.code))break}
   }
   reading=false;$('#qGo').disabled=false;await updQueue();
   pendShow(found,'Revisa y agrega',[err,...new Set(notes)].filter(Boolean).join(' '));
@@ -223,7 +262,7 @@ function rowsToItems(rows){
     else if(col.cant==null&&/cant|exist|stock|piezas|pzas|qty|inv/.test(l))col.cant=i;else if(col.piso==null&&/piso|estado|vida/.test(l))col.piso=i;
     else if(col.ub==null&&/ubic|lugar|estante|bodega|rack|almac|pasillo/.test(l))col.ub=i;
     else if(col.an==null&&/ancho/.test(l))col.an=i;else if(col.pe==null&&/perfil|serie|alto/.test(l))col.pe=i;else if(col.ri==null&&/rin|aro/.test(l))col.ri=i})}
-  const out=[];const def=ubicIn.value.trim();
+  const out=[];const def=curUbic();
   for(const r of rows.slice(hi+1)){const line=r.join(' ');
     let med='';if(col.an!=null&&col.pe!=null&&col.ri!=null&&r[col.an])med=normMedida(r[col.an]+'/'+r[col.pe]+'R'+r[col.ri]);
     if(!findSizes(med).length&&col.med!=null)med=findSizes(r[col.med]).length?normMedida(r[col.med]):'';
@@ -231,27 +270,27 @@ function rowsToItems(rows){
     let n=col.cant!=null?parseFloat(String(r[col.cant]).replace(/[^\d.]/g,'')):NaN;
     if(!(n>=0)){const rest=line.replace(/\d{3}\s*[\/\s-]\s*\d{2}\s*\w?\s*\d{2}(\.5)?/,' ');n=qtyIn(rest);if(!n){const nn=rest.match(/(?:^|\s)(\d{1,4})(?:\s|$)/);n=nn?+nn[1]:1}}
     if(n===0)continue;
-    out.push({medida:med,marca:col.mar!=null?r[col.mar]:brandIn(line),cantidad:n,piso:col.piso!=null?r[col.piso]:pisoIn(line),ubic:col.ub!=null&&r[col.ub]?r[col.ub]:def,fuente:'importado'});
+    out.push({medida:med,marca:col.mar!=null?r[col.mar]:brandIn(line),cantidad:n,piso:col.piso!=null?r[col.piso]:pisoIn(line),ubic:col.ub!=null&&r[col.ub]?r[col.ub]:def});
   }return out}
-function csvRows(t){const sep=(t.split('\n')[0].match(/\t/g)||[]).length>(t.split('\n')[0].match(/;/g)||[]).length?'\t':(t.split('\n')[0].match(/;/g)||[]).length>(t.split('\n')[0].match(/,/g)||[]).length?';':',';
+function csvRows(t){const h=t.split('\n')[0],cnt=c=>(h.match(new RegExp(c,'g'))||[]).length;const sep=cnt('\t')>cnt(';')&&cnt('\t')>=cnt(',')?'\t':cnt(';')>cnt(',')?';':',';
   const rows=[];let row=[],cur='',qt=false;for(let i=0;i<t.length;i++){const c=t[i];if(qt){if(c==='"'){if(t[i+1]==='"'){cur+='"';i++}else qt=false}else cur+=c}
     else if(c==='"')qt=true;else if(c===sep){row.push(cur);cur=''}else if(c==='\n'){row.push(cur);rows.push(row);row=[];cur=''}else if(c!=='\r')cur+=c}
   row.push(cur);rows.push(row);return rows}
 async function importFile(f){
   const name=f.name.toLowerCase();let items=[];
   try{
-    if(/\.json$/.test(name)){return restore(f)}
+    if(/\.json$/.test(name))return restore(f);
     if(f.type.startsWith('image/')){if(!navigator.onLine)return toast('Para leer una foto de una lista necesitas señal.');
-      pendShow([],'Leyendo la lista con Claude…','');$('#pend').querySelector('.prow').hidden=true;
-      const j=await claude([await toJpeg(f,2000)],PROMPT_LISTA);items=(j.llantas||[]).filter(x=>x&&x.medida).map(x=>({...x,ubic:x.ubic||ubicIn.value.trim(),fuente:'lista'}));}
+      pendTitle='Leyendo la lista con Claude…';pend=[];pendNote='';pendRender();$('#pend').querySelector('.prow').hidden=true;
+      const j=await claude([await toJpeg(f,2000)],PROMPT_LISTA);items=(j.llantas||[]).filter(x=>x&&x.medida).map(x=>({...x,ubic:x.ubic||curUbic()}))}
     else if(/\.xlsx?$/.test(name)){if(!window.XLSX)await loadScript('vendor/xlsx.full.min.js');const wb=XLSX.read(await f.arrayBuffer());
       for(const sn of wb.SheetNames)items.push(...rowsToItems(XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,raw:false,defval:''})))}
     else items=rowsToItems(csvRows((await f.text()).replace(/^﻿/,'')));
   }catch(e){pendShow([],'No se pudo leer el archivo',ERR[e&&e.code]||'Revisa que sea Excel, CSV o texto.');return}
-  pendShow(items,'Revisa lo importado ('+items.length+' renglones)','Se suma a lo que ya tienes. Si una medida ya existe en el mismo lugar, se juntan.');
+  pendShow(items,'Revisa lo importado ('+items.length+' renglones)','Se suma a lo que ya tienes.');
 }
-$('#impF').addEventListener('change',e=>{const f=e.target.files[0];if(f)importFile(f);e.target.value='';$('#imp').open=false});
-$('#impGo').onclick=()=>{const t=$('#impT').value;if(!t.trim())return;const items=rowsToItems(csvRows(t));pendShow(items,'Revisa lo pegado ('+items.length+' renglones)','');$('#impT').value='';$('#imp').open=false};
+$('#impF').addEventListener('change',e=>{const f=e.target.files[0];if(f)importFile(f);e.target.value='';$('#mas').open=false});
+$('#impGo').onclick=()=>{const t=$('#impT').value;if(!t.trim())return;const items=rowsToItems(csvRows(t));pendShow(items,'Revisa lo pegado ('+items.length+' renglones)','');$('#impT').value='';$('#mas').open=false};
 
 /* ---------- Exportar y respaldo ---------- */
 function table(){return Object.values(inv).sort((a,b)=>cmpMed(a.medida,b.medida)||(a.marca||'').localeCompare(b.marca||'')||pisoOrd(a.piso)-pisoOrd(b.piso)||(a.ubic||'').localeCompare(b.ubic||'')).map(v=>[v.medida,v.marca||'',v.piso,v.ubic||'',v.cantidad])}
@@ -263,17 +302,17 @@ $('#exp').onclick=()=>{const c=v=>'"'+String(v).replace(/"/g,'""')+'"';
   shareFile('inventario-llantas-'+today()+'.csv','text/csv','﻿'+[['Medida','Marca','Piso','Ubicación','Cantidad'],...table()].map(r=>r.map(c).join(',')).join('\r\n'))};
 $('#bak').onclick=()=>shareFile('respaldo-llantas-'+today()+'.json','application/json',JSON.stringify({app:'llantas',v:1,inv},null,1));
 async function restore(f){try{const j=JSON.parse(await f.text());if(!j||typeof j.inv!=='object')throw 0;
-  const items=Object.values(j.inv).filter(v=>v&&v.medida);undoStack.push(Object.keys(inv).map(id=>({id,prev:{...inv[id]}})).concat(Object.keys(j.inv).filter(id=>!inv[id]).map(id=>({id,prev:null}))));
-  inv={};for(const v of items)inv[keyOf(v.medida,v.marca,v.piso,v.ubic)]={medida:v.medida,marca:v.marca||'',piso:normPiso(v.piso),ubic:v.ubic||'',cantidad:+v.cantidad||0,t:+v.t||Date.now()};
-  save();render();toast('Respaldo restaurado',true)}catch(e){toast('Ese archivo no es un respaldo válido.')}}
+  const items=Object.values(j.inv).filter(v=>v&&v.medida);const old=inv;const next={};
+  for(const v of items)next[keyOf(v.medida,v.marca,normPiso(v.piso),v.ubic)]={medida:v.medida,marca:v.marca||'',piso:normPiso(v.piso),ubic:v.ubic||'',cantidad:+v.cantidad||0,t:+v.t||Date.now()};
+  undoStack.push([...new Set([...Object.keys(old),...Object.keys(next)])].map(id=>({id,prev:old[id]?{...old[id]}:null})));
+  inv=next;save();render();toast('Respaldo restaurado',true)}catch(e){toast('Ese archivo no es un respaldo válido.')}}
 $('#bakF').addEventListener('change',e=>{const f=e.target.files[0];if(f)restore(f);e.target.value=''});
 $('#wipe').onclick=e=>{const b=e.currentTarget;if(!b.classList.contains('sure')){b.classList.add('sure');b.textContent='Toca otra vez para borrar todo';setTimeout(()=>{b.classList.remove('sure');b.textContent='Borrar todo el inventario'},4000);return}
   undoStack.push(Object.keys(inv).map(id=>({id,prev:{...inv[id]}})));inv={};save();render();b.classList.remove('sure');b.textContent='Borrar todo el inventario';toast('Inventario borrado',true)};
 
-/* ---------- Señal y modo sin conexión ---------- */
-function net(){const on=navigator.onLine;$('#net').textContent=on?'En línea':'Sin señal';$('#net').classList.toggle('off',!on);updQueue()}
-addEventListener('online',net);addEventListener('offline',net);
+/* ---------- Sin conexión ---------- */
+addEventListener('online',updQueue);addEventListener('offline',updQueue);
 if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').then(reg=>{
   reg.addEventListener('updatefound',()=>{const w=reg.installing;w&&w.addEventListener('statechange',()=>{if(w.state==='installed'&&navigator.serviceWorker.controller)toast('App actualizada. Ciérrala y ábrela para ver lo nuevo.')})})}).catch(()=>{})}
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
-net();render();
+updQueue();render();
