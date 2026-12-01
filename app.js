@@ -1,5 +1,5 @@
 'use strict';
-const VERSION='1.1.2';
+const VERSION='1.2.0';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
@@ -39,10 +39,13 @@ function parseText(t,ubicDef){
   return f.map((o,i)=>{const seg=(i===0?s.slice(0,o.start):'')+' '+s.slice(o.end,i+1<f.length?f[i+1].start:s.length);
     return{medida:o.medida,marca:brandIn(seg),cantidad:Math.max(1,qtyIn(seg)||1),piso:pisoIn(seg),ubic:ubicDef}});
 }
-const keyOf=(m,b,p,u)=>[m,b||'-',p||'?',u||'-'].join('|').toLowerCase();
+const keyOf=(m,b,p,u,mo)=>[m,b||'-',mo||'-',p||'?',u||'-'].join('|').toLowerCase();
+const normModelo=x=>String(x||'').trim().toUpperCase();
 
 /* ---------- Estado ---------- */
-let inv=LS.get('llantas.inv',{});let undoStack=[];let pend=[];let pendNote='';let pendTitle='';let q='';
+let inv=LS.get('llantas.inv',{});
+{const n={};for(const v of Object.values(inv))if(v&&v.medida){const id=keyOf(v.medida,v.marca,v.piso,v.ubic,v.modelo);if(n[id])n[id].cantidad+=+v.cantidad||0;else n[id]={...v,modelo:v.modelo||''}}inv=n}
+let undoStack=[];let pend=[];let pendNote='';let pendTitle='';let q='';
 const sUbic=$('#sUbic'),sMarca=$('#sMarca');sUbic.value=LS.get('llantas.ubic','');sMarca.value=LS.get('llantas.marca','');
 sUbic.addEventListener('change',()=>LS.set('llantas.ubic',sUbic.value.trim()));
 sMarca.addEventListener('change',()=>LS.set('llantas.marca',sMarca.value.trim()));
@@ -57,9 +60,9 @@ function put(id,item){if(item)inv[id]=item;else delete inv[id]}
 function apply(items,silent){
   const step=[];let total=0;const lines=[];
   for(const it of items){const medida=normMedida(it.medida);if(!medida)continue;
-    const marca=title(it.marca),piso=normPiso(it.piso),ubic=String(it.ubic||'').trim(),n=Math.max(1,Math.round(+it.cantidad||1));
-    const id=keyOf(medida,marca,piso,ubic);const prev=inv[id]?{...inv[id]}:null;step.push({id,prev});
-    put(id,{medida,marca,piso,ubic,cantidad:(prev?prev.cantidad:0)+n,t:Date.now()});total+=n;lines.push(n+' × '+medida+(marca?' '+marca:''));
+    const marca=title(it.marca),modelo=normModelo(it.modelo),piso=normPiso(it.piso),ubic=String(it.ubic||'').trim(),n=Math.max(1,Math.round(+it.cantidad||1));
+    const id=keyOf(medida,marca,piso,ubic,modelo);const prev=inv[id]?{...inv[id]}:null;step.push({id,prev});
+    put(id,{medida,marca,modelo,piso,ubic,cantidad:(prev?prev.cantidad:0)+n,t:Date.now()});total+=n;lines.push(n+' × '+medida+(marca?' '+marca:'')+(modelo?' '+modelo:''));
   }
   if(!step.length)return 0;
   undoStack.push(step);if(undoStack.length>60)undoStack.shift();save();render();
@@ -83,15 +86,15 @@ const pisoOrd=p=>{const i=PISOS.indexOf(p);return i<0?99:i};
 function render(){
   const all=Object.entries(inv);
   const k=q.trim().toLowerCase().replace(/[\s\/r]/g,'');
-  const vis=all.filter(([,v])=>!k||(v.medida+v.marca+v.ubic+v.piso).toLowerCase().replace(/[\s\/r]/g,'').includes(k));
+  const vis=all.filter(([,v])=>!k||(v.medida+v.marca+(v.modelo||'')+v.ubic+v.piso).toLowerCase().replace(/[\s\/r]/g,'').includes(k));
   const pz=all.reduce((s,[,v])=>s+(+v.cantidad||0),0),md=new Set(all.filter(([,v])=>v.cantidad>0).map(([,v])=>v.medida)).size;
   $('#sum').textContent=pz+(pz===1?' pieza':' piezas')+' · '+md+(md===1?' medida':' medidas');
   const groups=new Map();for(const e of vis){const m=e[1].medida;if(!groups.has(m))groups.set(m,[]);groups.get(m).push(e)}
   const meds=[...groups.keys()].sort(cmpMed);
-  $('#list').innerHTML=meds.length?meds.map(m=>{const rows=groups.get(m).sort(([,a],[,b])=>(a.marca||'').localeCompare(b.marca||'')||pisoOrd(a.piso)-pisoOrd(b.piso)||(a.ubic||'').localeCompare(b.ubic||''));
+  $('#list').innerHTML=meds.length?meds.map(m=>{const rows=groups.get(m).sort(([,a],[,b])=>(a.marca||'').localeCompare(b.marca||'')||(a.modelo||'').localeCompare(b.modelo||'')||pisoOrd(a.piso)-pisoOrd(b.piso)||(a.ubic||'').localeCompare(b.ubic||''));
     const tot=rows.reduce((s,[,v])=>s+v.cantidad,0);
     return `<div class="grp"><div class="gh"><b>${esc(m)}</b><span>${tot} ${tot===1?'pieza':'piezas'}</span></div>`+rows.map(([id,v])=>{
-      const lab=[v.marca||'Sin marca',v.piso!=='?'?'piso '+v.piso:'',v.ubic].filter(Boolean).join(' · ');
+      const lab=[v.marca||'Sin marca',v.modelo,v.piso!=='?'?'piso '+v.piso:'',v.ubic].filter(Boolean).join(' · ');
       return `<div class="lr${v.cantidad>0?'':' zero'}" data-id="${esc(id)}"><span>${esc(lab)}</span>${v.cantidad>0?'':'<button class="x" data-a="del">Quitar</button>'}<div class="qty"><button data-a="dec" aria-label="Restar una">−</button><output>${esc(v.cantidad)}</output><button data-a="inc" aria-label="Sumar una">+</button></div></div>`}).join('')+'</div>'}).join('')
   :`<div class="empty">${all.length?'Nada coincide con la búsqueda.':'Aún no hay llantas. Toca Iniciar cámara.'}</div>`;
 }
@@ -101,11 +104,11 @@ $('#list').addEventListener('click',e=>{const b=e.target.closest('button');if(!b
 $('#q').addEventListener('input',e=>{q=e.target.value;render()});
 
 /* ---------- Revisión antes de agregar (importar, fotos) ---------- */
-function pendShow(items,titleTxt,note){pend=items.map(x=>({...x,medida:normMedida(x.medida),marca:title(x.marca),piso:normPiso(x.piso),cantidad:Math.max(1,Math.round(+x.cantidad||1))}));pendTitle=titleTxt;pendNote=note||'';pendRender();$('#pend').scrollIntoView({behavior:'smooth',block:'start'})}
+function pendShow(items,titleTxt,note){pend=items.map(x=>({...x,medida:normMedida(x.medida),marca:title(x.marca),modelo:normModelo(x.modelo),piso:normPiso(x.piso),cantidad:Math.max(1,Math.round(+x.cantidad||1))}));pendTitle=titleTxt;pendNote=note||'';pendRender();$('#pend').scrollIntoView({behavior:'smooth',block:'start'})}
 function pendRender(){
   const el=$('#pend');el.hidden=false;
   el.innerHTML=`<h2>${esc(pend.length?pendTitle:(pendTitle.endsWith('…')?pendTitle:'No se encontró ninguna medida'))}</h2>`+(pendNote?`<p class="pnote">${esc(pendNote)}</p>`:'')+
-  pend.map((p,i)=>`<div class="pi${p.chk?' chk':''}" data-i="${i}"><input class="pm" value="${esc(p.medida)}" aria-label="Medida"><input class="pb" value="${esc(p.marca)}" placeholder="Marca" aria-label="Marca">
+  pend.map((p,i)=>`<div class="pi${p.chk?' chk':''}" data-i="${i}"><input class="pm" value="${esc(p.medida)}" aria-label="Medida"><input class="pb" value="${esc(p.marca)}" placeholder="Marca" aria-label="Marca"><input class="pmo" value="${esc(p.modelo)}" placeholder="Modelo" aria-label="Modelo" style="grid-column:1/-1">
     <div class="meta"><select class="pp" aria-label="Piso">${PISOS.map(o=>`<option${o===p.piso?' selected':''} value="${o}">${o==='?'?'Piso ?':'Piso '+o}</option>`).join('')}</select>
     <div class="qty"><button data-a="pdec" aria-label="Restar">−</button><output>${esc(p.cantidad)}</output><button data-a="pinc" aria-label="Sumar">+</button></div><button class="x" data-a="prm">Quitar</button>
     <span class="tag">${esc(p.ubic||'Sin lugar')}${p.iguales?' · '+esc(p.iguales)+' iguales sin etiqueta':''}</span></div></div>`).join('')+
@@ -113,7 +116,7 @@ function pendRender(){
   `<div class="prow">${pend.length?'<button class="go" data-a="padd">Agregar '+pend.reduce((s,p)=>s+p.cantidad,0)+' piezas</button>':''}<button data-a="pclose">${pend.length?'Descartar':'Cerrar'}</button></div>`;
 }
 $('#pend').addEventListener('change',e=>{const r=e.target.closest('.pi');if(!r)return;const p=pend[+r.dataset.i];
-  if(e.target.classList.contains('pm'))p.medida=normMedida(e.target.value);else if(e.target.classList.contains('pb'))p.marca=title(e.target.value);else if(e.target.classList.contains('pp'))p.piso=e.target.value;p.chk=false;pendRender()});
+  if(e.target.classList.contains('pm'))p.medida=normMedida(e.target.value);else if(e.target.classList.contains('pb'))p.marca=title(e.target.value);else if(e.target.classList.contains('pmo'))p.modelo=normModelo(e.target.value);else if(e.target.classList.contains('pp'))p.piso=e.target.value;p.chk=false;pendRender()});
 $('#pend').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const a=b.dataset.a;
   if(a==='pclose'){pend=[];$('#pend').hidden=true;return}
   if(a==='padd'){const items=pend;pend=[];$('#pend').hidden=true;apply(items);return}
@@ -140,6 +143,10 @@ function getBrandOcr(){return brandP||(brandP=makeWorker('ABCDEFGHIJKLMNOPQRSTUV
 const BR=[...new Map(BRANDS.map(b=>[b.replace(/[^a-z]/g,'').toUpperCase(),b.replace(/\s/g,'')==='bfgoodrich'?'BFGoodrich':title(b)])).entries()];
 function lev1(a,b){if(a===b)return 0;const la=a.length,lb=b.length;if(Math.abs(la-lb)>1)return 9;let i=0;while(i<la&&i<lb&&a[i]===b[i])i++;
   if(la===lb)return a.slice(i+1)===b.slice(i+1)?1:9;const [x,y]=la>lb?[a,b]:[b,a];return x.slice(i+1)===y.slice(i)?1:9}
+const MODELS=['Primacy','Energy','Pilot Sport','Defender','Agilis','Latitude','CrossClimate','Turanza','Potenza','Ecopia','Dueler','Alenza','Blizzak','Assurance','Wrangler','Eagle','EfficientGrip','Direction','Cinturato','Scorpion','PZero','Chrono','PowerContact','PremiumContact','CrossContact','ExtremeContact','ProContact','SportContact','VanContact','Kinergy','Ventus','Dynapro','Optimo','Vantra','Proxes','Open Country','Solus','Ecsta','Crugen','Road Venture','Destination','Firehawk','Transforce','Altimax','Grabber','Geolandar','Advan','BluEarth','Avid','Ziex','Azenis','Wildpeak','Sincera','Nblue','Nfera','Roadian','Advantage','Trail Terrain','Mud Terrain','All Terrain','Astral','Americana','Direccional','Eurodrive','Discoverer','Zeon','Evolution','Trailcutter','Bravo','Premitra','Victra','Razr','Bighorn','Crosswind','Dimax','Rivera','Atrezzo','Terramax','Commercio','Catchfors','Catchgre','Rotalla','Setula','Enviro','Supermax','Scorpion Verde','Kelly Edge','Weatherready','Duratrac','Excellence','Fortera','Cargo','Marathon','Sport Maxx','Grandtrek','Enasave','Wintrac','Sportrac','Ultrac','Comtrac','Quatrac'];
+const MO=[...new Map(MODELS.map(m=>[m.replace(/[^a-z]/gi,'').toUpperCase(),m.toUpperCase()])).entries()];
+function modelFuzzy(text){const tk=String(text).toUpperCase().split(/[^A-Z]+/).filter(Boolean);const c=tk.filter(t=>t.length>=4);for(let i=0;i+1<tk.length;i++)c.push(tk[i]+tk[i+1]);
+  let best=null;for(const t of c)for(const [B,name] of MO){const d=t===B?0:(B.length>=7?lev1(t,B):9);if(d<=1&&(!best||d<best.d||(d===best.d&&B.length>best.l)))best={d,name,l:B.length}}return best?best.name:''}
 // Marca tolerando una letra mal leída (solo en marcas de 6+ letras)
 function brandFuzzy(text){const tk=String(text).toUpperCase().split(/[^A-Z]+/).filter(Boolean);const c=tk.filter(t=>t.length>=4);for(let i=0;i+1<tk.length;i++)c.push(tk[i]+tk[i+1]);
   let best=null;for(const t of c)for(const [B,name] of BR){const d=t===B?0:(B.length>=6?lev1(t,B):9);if(d<=1&&(!best||d<best.d||(d===best.d&&B.length>best.l)))best={d,name,l:B.length}}return best?best.name:''}
@@ -156,21 +163,25 @@ async function ocrBlob(blob){const w=await getOcr();const bmp=await createImageB
   for(const [iv,ang] of [[false,0],[true,0],[false,90],[false,-90]]){const {data}=await w.recognize(prep(bmp,0,0,bmp.width,bmp.height,iv,ang));all+=' '+data.text;if(findSizes(all).length)break}
   return all}
 
-/* ---------- Cámara en vivo ---------- */
-const scan=$('#scan'),vid=$('#vid');
+/* ---------- Cámara en vivo: 1) marca y modelo  2) medida ---------- */
+const scan=$('#scan'),vid=$('#vid'),sModelo=$('#sModelo');
+sModelo.value=LS.get('llantas.modelo','');
 let stream=null,track=null,running=false,torch=false,wake=null,actx=null;
-let cand=null,hits=0,miss=0,lastAdded=null,armed=true,lastId=null,lastN=0,lastT=0,flip=false;
-let marcaManual=!!sMarca.value.trim(),seenBrand=null;
-sMarca.addEventListener('input',()=>{marcaManual=!!sMarca.value.trim();seenBrand=null});
-const curMarca=()=>marcaManual?title(sMarca.value):(seenBrand&&Date.now()-seenBrand.t<6000?seenBrand.name:'');
-function tickBrand(){if(!marcaManual&&document.activeElement!==sMarca){const b=curMarca();if(sMarca.value!==b)sMarca.value=b}}
+let step='marca',mManual=false,moManual=false;
+let cand=null,hits=0,miss=0,lastAdded=null,armed=true,lastId=null,flip=false;
+const curMarca=()=>title(sMarca.value),curModelo=()=>normModelo(sModelo.value);
 const STRICT=/\d{3}\s?\/\s?\d{2}\s?Z?R\s?\d{2}/;
 const sSt=t=>{$('#sSt').textContent=t};
+function updOk(){const t=[curMarca(),curModelo()].filter(Boolean).join(' ');$('#sOk').textContent=t?'Confirmar: '+t:'Seguir sin marca'}
+sMarca.addEventListener('input',()=>{mManual=true;updOk()});sModelo.addEventListener('input',()=>{moManual=true;updOk()});
+function setStep(st){step=st;scan.classList.toggle('s1',st==='marca');$('#sOk').hidden=st!=='marca';$('#sChg').hidden=st!=='medida';$('#sLast').hidden=true;
+  if(st==='marca'){updOk();sSt('1. Apunta a la marca y al modelo')}
+  else{cand=null;hits=0;miss=0;lastAdded=null;armed=true;LS.set('llantas.marca',sMarca.value.trim());LS.set('llantas.modelo',sModelo.value.trim());sSt('2. Apunta a la medida')}}
 function beep(){try{const o=actx.createOscillator(),g=actx.createGain();o.frequency.value=988;g.gain.value=.2;o.connect(g);g.connect(actx.destination);o.start();o.stop(actx.currentTime+.13)}catch(e){}}
 async function startScan(){
   try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();actx.resume()}catch(e){}
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){$('#cam').click();return}
-  scan.hidden=false;$('#sLast').hidden=true;sSt('Abriendo cámara…');cand=null;hits=0;miss=0;lastAdded=null;armed=true;seenBrand=null;tickBrand();
+  scan.hidden=false;mManual=moManual=false;setStep('marca');sSt('Abriendo cámara…');
   $('#sFoto').hidden=!LS.get('llantas.key','');
   const ready=getOcr();getBrandOcr();
   try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}})}
@@ -182,61 +193,58 @@ async function startScan(){
   if(!ocrWorker)sSt('Preparando lector…');
   try{await ready}catch(e){sSt('No se pudo cargar el lector. Abre la app una vez con señal.');return}
   if(scan.hidden)return;
-  sSt('Apunta a la medida');running=true;loop();brandLoop();
+  setStep(step);running=true;loop();brandLoop();
 }
 function stopScan(){running=false;try{stream&&stream.getTracks().forEach(t=>t.stop())}catch(e){}stream=null;track=null;vid.srcObject=null;try{wake&&wake.release()}catch(e){}wake=null;scan.hidden=true;render();
   if(navigator.onLine&&LS.get('llantas.key','')&&queueN)readQueue()}
 function frameRegion(fx,fy,fw,fh){const vw=vid.videoWidth,vh=vid.videoHeight,ew=vid.clientWidth,eh=vid.clientHeight;if(!vw||!ew)return null;
   const s=Math.max(ew/vw,eh/vh),visW=ew/s,visH=eh/s,ox=(vw-visW)/2,oy=(vh-visH)/2;return[ox+visW*fx,oy+visH*fy,visW*fw,visH*fh]}
-// Medida: solo el recuadro, imagen chica, sin pausas
+// Paso 2: la medida, solo dentro del recuadro
 async function loop(){
   while(running){
-    const r=frameRegion(.05,.35,.9,.3);
+    const r=step==='medida'&&frameRegion(.05,.35,.9,.3);
     if(r){try{flip=!flip;const {data}=await ocrWorker.recognize(prep(vid,r[0],r[1],r[2],r[3],flip,0,900));if(!running)break;
-      const m=findSizes(data.text).map(o=>o.medida).filter(plausible)[0];handle(m,!!m&&STRICT.test(data.text.toUpperCase()))}catch(e){}}
-    tickBrand();await sleep(20);
+      if(step==='medida'){const m=findSizes(data.text).map(o=>o.medida).filter(plausible)[0];handle(m,!!m&&STRICT.test(data.text.toUpperCase()))}}catch(e){}
+      await sleep(20)}
+    else await sleep(150);
   }
 }
-// Marca: toda la pantalla (la marca suele estar lejos de la medida)
+// Paso 1: marca y modelo, en el recuadro grande
 async function brandLoop(){
-  const w=await getBrandOcr();if(!w)return;let fl=false;
+  const w=await getBrandOcr();if(!w){if(step==='marca')sSt('Escribe la marca y confirma');return}let fl=false;
   while(running){
-    const r=frameRegion(0,.1,1,.8);
-    if(r&&!marcaManual){try{fl=!fl;const {data}=await w.recognize(prep(vid,r[0],r[1],r[2],r[3],fl,0,900));if(!running)break;
-      const b=brandFuzzy(data.text);if(b)onBrand(b)}catch(e){}}
-    await sleep(marcaManual?500:20);
+    const r=step==='marca'&&frameRegion(0,.12,1,.76);
+    if(r){try{fl=!fl;const {data}=await w.recognize(prep(vid,r[0],r[1],r[2],r[3],fl,0,900));if(!running)break;
+      if(step==='marca'){const b=brandFuzzy(data.text),mo=modelFuzzy(data.text);let ch=false;
+        if(b&&!mManual&&document.activeElement!==sMarca&&sMarca.value!==b){sMarca.value=b;ch=true}
+        if(mo&&!moManual&&document.activeElement!==sModelo&&sModelo.value!==mo){sModelo.value=mo;ch=true}
+        if(ch){updOk();sSt('Leído. Confirma o corrige arriba')}}}catch(e){}
+      await sleep(20)}
+    else await sleep(150);
   }
-}
-function onBrand(b){
-  if(marcaManual)return;seenBrand={name:b,t:Date.now()};tickBrand();
-  // Si la medida se agregó hace un momento sin marca, se la pone
-  const v=lastId&&inv[lastId];
-  if(v&&!v.marca&&Date.now()-lastT<6000){const nid=keyOf(v.medida,b,v.piso,v.ubic),n=Math.min(lastN,v.cantidad),pv=inv[nid]?{...inv[nid]}:null;
-    undoStack.push([{id:lastId,prev:{...v}},{id:nid,prev:pv}]);
-    put(lastId,v.cantidad-n>0?{...v,cantidad:v.cantidad-n}:null);put(nid,{...v,marca:b,cantidad:(pv?pv.cantidad:0)+n,t:Date.now()});
-    lastId=nid;save();showLast()}
 }
 function handle(m,sure){
-  if(!m){miss++;if(miss>=3){cand=null;hits=0;armed=true;sSt(lastAdded?'Apunta a la siguiente':'Apunta a la medida')}return}
+  if(!m){miss++;if(miss>=3){cand=null;hits=0;armed=true;sSt(lastAdded?'Apunta a la siguiente medida':'2. Apunta a la medida')}return}
   miss=0;
   if(m===lastAdded&&!armed){sSt('Ya agregada. Pasa a la siguiente');return}
   if(cand===m)hits++;else{cand=m;hits=1}
   if(hits<2&&!sure){sSt('Leyendo '+m+'…');return}
-  const ubic=curUbic(),marca=curMarca();
-  apply([{medida:m,marca,cantidad:1,piso:'?',ubic}],true);
-  lastId=keyOf(m,marca,'?',ubic);lastN=1;lastT=Date.now();lastAdded=m;armed=false;cand=null;hits=0;
+  const ubic=curUbic(),marca=curMarca(),modelo=curModelo();
+  apply([{medida:m,marca,modelo,cantidad:1,piso:'?',ubic}],true);
+  lastId=keyOf(m,marca,'?',ubic,modelo);lastAdded=m;armed=false;cand=null;hits=0;
   beep();scan.classList.add('hit');setTimeout(()=>scan.classList.remove('hit'),500);
   sSt('Agregada correctamente');showLast();
 }
-function showLast(){const v=inv[lastId];if(!v){$('#sLast').hidden=true;return}$('#sLast').hidden=false;$('#sLastT').textContent=v.medida+(v.marca?' '+v.marca:'')+' · llevas '+v.cantidad}
+function showLast(){const v=inv[lastId];if(!v){$('#sLast').hidden=true;return}$('#sLast').hidden=false;$('#sLastT').textContent=[v.medida,v.marca,v.modelo].filter(Boolean).join(' ')+' · llevas '+v.cantidad}
 $('#start').onclick=startScan;$('#sEnd').onclick=stopScan;
-$('#sPlus').onclick=()=>{if(lastId&&inv[lastId]){change(lastId,1);lastN++;showLast();beep()}};
-$('#sUndo').onclick=()=>{undo();$('#sLast').hidden=true;lastAdded=null;lastId=null;armed=true;sSt('Apunta a la medida')};
+$('#sOk').onclick=()=>{try{document.activeElement.blur()}catch(e){}setStep('medida')};
+$('#sChg').onclick=()=>{sMarca.value='';sModelo.value='';mManual=moManual=false;setStep('marca')};
+$('#sPlus').onclick=()=>{if(lastId&&inv[lastId]){change(lastId,1);showLast();beep()}};
+$('#sUndo').onclick=()=>{undo();$('#sLast').hidden=true;lastAdded=null;lastId=null;armed=true;sSt('2. Apunta a la medida')};
 $('#sTorch').onclick=async()=>{try{torch=!torch;await track.applyConstraints({advanced:[{torch}]});$('#sTorch').textContent=torch?'Apagar linterna':'Linterna'}catch(e){$('#sTorch').hidden=true}};
 $('#sFoto').onclick=async()=>{try{const c=document.createElement('canvas');const k=Math.min(1,1568/Math.max(vid.videoWidth,vid.videoHeight));c.width=vid.videoWidth*k;c.height=vid.videoHeight*k;c.getContext('2d').drawImage(vid,0,0,c.width,c.height);
   const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.85));await DB.add({id:Date.now()+'-'+Math.random().toString(36).slice(2,7),blob,ubic:curUbic(),t:Date.now()});await updQueue();toast('Foto guardada para leer con Claude')}catch(e){toast('No se pudo guardar la foto')}};
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&!scan.hidden)stopScan()});
-// El lector se prepara al abrir la app, para que la cámara arranque leyendo de inmediato
 setTimeout(()=>{getOcr().catch(()=>{})},600);
 
 /* ---------- Fotos guardadas (para Claude, cuando haya señal) ---------- */
@@ -252,15 +260,15 @@ async function toJpeg(file,max=1568){try{const bmp=await createImageBitmap(file)
 // Respaldo si la cámara en vivo no abre: una foto normal
 async function onPhoto(f){if(!f)return;const blob=await toJpeg(f);const ubic=curUbic();
   pendTitle='Leyendo la foto…';pend=[];pendNote='';pendRender();$('#pend').querySelector('.prow').hidden=true;
-  const t=await ocrBlob(blob).catch(()=>'');const items=parseText(t,ubic).slice(0,1).map(x=>({...x,cantidad:1,marca:brandFuzzy(t)||sMarca.value,chk:true}));
+  const t=await ocrBlob(blob).catch(()=>'');const items=parseText(t,ubic).slice(0,1).map(x=>({...x,cantidad:1,marca:brandFuzzy(t)||sMarca.value,modelo:modelFuzzy(t)||sModelo.value,chk:true}));
   if(!items.length){try{await DB.add({id:Date.now()+'-f',blob,ubic,t:Date.now()});await updQueue()}catch(e){}}
   pendShow(items,'Revisa la medida',items.length?'':'No se pudo leer. La foto quedó guardada para leerla con Claude cuando haya señal.')}
 $('#cam').addEventListener('change',e=>{onPhoto(e.target.files[0]);e.target.value=''});
 $('#qGo').onclick=()=>readQueue();
 
 /* ---------- Claude (opcional, con señal) ---------- */
-const PROMPT_FOTO='Eres experto en llantas de una llantera en México. La foto es de llantas en una bodega, quizá con poca luz, flash o borrosa. Agrupa las llantas iguales (misma medida, marca y piso) y para cada grupo da: medida leída del costado (formatos 205/55R16, P215/65R15, LT265/75R16, 31x10.50R15, 11R22.5, 295/80R22.5; ignora índices de carga/velocidad y DOT), marca, cantidad (cuenta todas, incluso apiladas o parcialmente visibles), piso (vida de la banda: "Nueva" si tiene etiqueta, pelitos/rebabas o banda completa; si no "90%","80%","70%","60%","50%","40%","30%","20%" o "Lisa"; "?" si no se ve la banda), iguales (cuántas del grupo NO tienen etiqueta ni medida visible pero son claramente iguales a las que sí: mismo dibujo, ancho y rin), seguro (false si algún dígito de la medida es dudoso). No inventes medidas. Responde SOLO JSON: {"llantas":[{"medida":"205/55R16","marca":"Michelin","cantidad":4,"piso":"70%","iguales":2,"seguro":true}],"nota":"frase corta en español si algo no se leyó o cómo tomar mejor la foto"}';
-const PROMPT_LISTA='Esta imagen es un inventario de llantas (lista en papel, pizarrón o pantalla). Extrae cada renglón. Responde SOLO JSON: {"llantas":[{"medida":"205/55R16","marca":"Michelin","cantidad":4,"piso":"?","ubic":""}],"nota":""}. Medida en formato 205/55R16. Si no hay cantidad pon 1. No inventes.';
+const PROMPT_FOTO='Eres experto en llantas de una llantera en México. La foto es de llantas en una bodega, quizá con poca luz, flash o borrosa. Agrupa las llantas iguales (misma medida, marca y piso) y para cada grupo da: medida leída del costado (formatos 205/55R16, P215/65R15, LT265/75R16, 31x10.50R15, 11R22.5, 295/80R22.5; ignora índices de carga/velocidad y DOT), marca, modelo (nombre del diseño, p. ej. PRIMACY 4; "" si no se lee), cantidad (cuenta todas, incluso apiladas o parcialmente visibles), piso (vida de la banda: "Nueva" si tiene etiqueta, pelitos/rebabas o banda completa; si no "90%","80%","70%","60%","50%","40%","30%","20%" o "Lisa"; "?" si no se ve la banda), iguales (cuántas del grupo NO tienen etiqueta ni medida visible pero son claramente iguales a las que sí: mismo dibujo, ancho y rin), seguro (false si algún dígito de la medida es dudoso). No inventes medidas. Responde SOLO JSON: {"llantas":[{"medida":"205/55R16","marca":"Michelin","modelo":"PRIMACY 4","cantidad":4,"piso":"70%","iguales":2,"seguro":true}],"nota":"frase corta en español si algo no se leyó o cómo tomar mejor la foto"}';
+const PROMPT_LISTA='Esta imagen es un inventario de llantas (lista en papel, pizarrón o pantalla). Extrae cada renglón. Responde SOLO JSON: {"llantas":[{"medida":"205/55R16","marca":"Michelin","modelo":"","cantidad":4,"piso":"?","ubic":""}],"nota":""}. Medida en formato 205/55R16. Si no hay cantidad pon 1. No inventes.';
 const b64=b=>new Promise((ok,ko)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]);r.onerror=ko;r.readAsDataURL(b)});
 async function claude(blobs,prompt){
   const key=LS.get('llantas.key','');if(!key)throw{code:'nokey'};
@@ -281,7 +289,7 @@ async function readQueue(){
   pendTitle='Leyendo con Claude…';pend=[];pendNote=recs.length+(recs.length===1?' foto':' fotos');pendRender();$('#pend').querySelector('.prow').hidden=true;
   for(const r of recs){
     try{const j=await claude([r.blob],PROMPT_FOTO);const l=Array.isArray(j&&j.llantas)?j.llantas:[];
-      for(const x of l)if(x&&x.medida)found.push({medida:x.medida,marca:x.marca||'',cantidad:x.cantidad,piso:x.piso,ubic:r.ubic,iguales:+x.iguales||0,chk:x.seguro===false});
+      for(const x of l)if(x&&x.medida)found.push({medida:x.medida,marca:x.marca||'',modelo:x.modelo||'',cantidad:x.cantidad,piso:x.piso,ubic:r.ubic,iguales:+x.iguales||0,chk:x.seguro===false});
       if(j&&j.nota)notes.push(String(j.nota));await DB.del(r.id);done++;
       const pn=$('#pend').querySelector('.pnote');if(pn)pn.textContent=done+' de '+recs.length+' leídas';
     }catch(e){err=ERR[e&&e.code]||ERR.error;if(e&&['offline','badkey','credit','nokey'].includes(e.code))break}
@@ -293,10 +301,10 @@ async function readQueue(){
 /* ---------- Importar ---------- */
 function rowsToItems(rows){
   rows=rows.map(r=>r.map(c=>String(c??'').trim())).filter(r=>r.some(Boolean));
-  const H=/medida|marca|cant|exist|stock|piezas|pzas|piso|estado|vida|ubic|lugar|estante|bodega|rack|almac|ancho|perfil|rin|aro|tama/i;
+  const H=/medida|marca|modelo|dise|cant|exist|stock|piezas|pzas|piso|estado|vida|ubic|lugar|estante|bodega|rack|almac|ancho|perfil|rin|aro|tama/i;
   let hi=rows.slice(0,6).findIndex(r=>r.filter(c=>H.test(c)).length>=2);
   const col={};if(hi>=0){rows[hi].forEach((c,i)=>{const l=c.toLowerCase();
-    if(col.med==null&&/medida|tama|size|descrip/.test(l))col.med=i;else if(col.mar==null&&/marca|brand/.test(l))col.mar=i;
+    if(col.med==null&&/medida|tama|size|descrip/.test(l))col.med=i;else if(col.mod==null&&/modelo|model|dise/.test(l))col.mod=i;else if(col.mar==null&&/marca|brand/.test(l))col.mar=i;
     else if(col.cant==null&&/cant|exist|stock|piezas|pzas|qty|inv/.test(l))col.cant=i;else if(col.piso==null&&/piso|estado|vida/.test(l))col.piso=i;
     else if(col.ub==null&&/ubic|lugar|estante|bodega|rack|almac|pasillo/.test(l))col.ub=i;
     else if(col.an==null&&/ancho/.test(l))col.an=i;else if(col.pe==null&&/perfil|serie|alto/.test(l))col.pe=i;else if(col.ri==null&&/rin|aro/.test(l))col.ri=i})}
@@ -308,7 +316,7 @@ function rowsToItems(rows){
     let n=col.cant!=null?parseFloat(String(r[col.cant]).replace(/[^\d.]/g,'')):NaN;
     if(!(n>=0)){const rest=line.replace(/\d{3}\s*[\/\s-]\s*\d{2}\s*\w?\s*\d{2}(\.5)?/,' ');n=qtyIn(rest);if(!n){const nn=rest.match(/(?:^|\s)(\d{1,4})(?:\s|$)/);n=nn?+nn[1]:1}}
     if(n===0)continue;
-    out.push({medida:med,marca:col.mar!=null?r[col.mar]:brandIn(line),cantidad:n,piso:col.piso!=null?r[col.piso]:pisoIn(line),ubic:col.ub!=null&&r[col.ub]?r[col.ub]:def});
+    out.push({medida:med,marca:col.mar!=null?r[col.mar]:brandIn(line),modelo:col.mod!=null?r[col.mod]:'',cantidad:n,piso:col.piso!=null?r[col.piso]:pisoIn(line),ubic:col.ub!=null&&r[col.ub]?r[col.ub]:def});
   }return out}
 function csvRows(t){const h=t.split('\n')[0],cnt=c=>(h.match(new RegExp(c,'g'))||[]).length;const sep=cnt('\t')>cnt(';')&&cnt('\t')>=cnt(',')?'\t':cnt(';')>cnt(',')?';':',';
   const rows=[];let row=[],cur='',qt=false;for(let i=0;i<t.length;i++){const c=t[i];if(qt){if(c==='"'){if(t[i+1]==='"'){cur+='"';i++}else qt=false}else cur+=c}
@@ -331,17 +339,17 @@ $('#impF').addEventListener('change',e=>{const f=e.target.files[0];if(f)importFi
 $('#impGo').onclick=()=>{const t=$('#impT').value;if(!t.trim())return;const items=rowsToItems(csvRows(t));pendShow(items,'Revisa lo pegado ('+items.length+' renglones)','');$('#impT').value='';$('#mas').open=false};
 
 /* ---------- Exportar y respaldo ---------- */
-function table(){return Object.values(inv).sort((a,b)=>cmpMed(a.medida,b.medida)||(a.marca||'').localeCompare(b.marca||'')||pisoOrd(a.piso)-pisoOrd(b.piso)||(a.ubic||'').localeCompare(b.ubic||'')).map(v=>[v.medida,v.marca||'',v.piso,v.ubic||'',v.cantidad])}
+function table(){return Object.values(inv).sort((a,b)=>cmpMed(a.medida,b.medida)||(a.marca||'').localeCompare(b.marca||'')||(a.modelo||'').localeCompare(b.modelo||'')||pisoOrd(a.piso)-pisoOrd(b.piso)||(a.ubic||'').localeCompare(b.ubic||'')).map(v=>[v.medida,v.marca||'',v.modelo||'',v.piso,v.ubic||'',v.cantidad])}
 async function shareFile(name,type,data){const file=new File([data],name,{type});
   try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:name});return}}catch(e){if(e&&e.name==='AbortError')return}
   const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000)}
 const today=()=>new Date().toISOString().slice(0,10);
 $('#exp').onclick=()=>{const c=v=>'"'+String(v).replace(/"/g,'""')+'"';
-  shareFile('inventario-llantas-'+today()+'.csv','text/csv','﻿'+[['Medida','Marca','Piso','Ubicación','Cantidad'],...table()].map(r=>r.map(c).join(',')).join('\r\n'))};
+  shareFile('inventario-llantas-'+today()+'.csv','text/csv','﻿'+[['Medida','Marca','Modelo','Piso','Ubicación','Cantidad'],...table()].map(r=>r.map(c).join(',')).join('\r\n'))};
 $('#bak').onclick=()=>shareFile('respaldo-llantas-'+today()+'.json','application/json',JSON.stringify({app:'llantas',v:1,inv},null,1));
 async function restore(f){try{const j=JSON.parse(await f.text());if(!j||typeof j.inv!=='object')throw 0;
   const items=Object.values(j.inv).filter(v=>v&&v.medida);const old=inv;const next={};
-  for(const v of items)next[keyOf(v.medida,v.marca,normPiso(v.piso),v.ubic)]={medida:v.medida,marca:v.marca||'',piso:normPiso(v.piso),ubic:v.ubic||'',cantidad:+v.cantidad||0,t:+v.t||Date.now()};
+  for(const v of items)next[keyOf(v.medida,v.marca,normPiso(v.piso),v.ubic,v.modelo)]={medida:v.medida,marca:v.marca||'',modelo:v.modelo||'',piso:normPiso(v.piso),ubic:v.ubic||'',cantidad:+v.cantidad||0,t:+v.t||Date.now()};
   undoStack.push([...new Set([...Object.keys(old),...Object.keys(next)])].map(id=>({id,prev:old[id]?{...old[id]}:null})));
   inv=next;save();render();toast('Respaldo restaurado',true)}catch(e){toast('Ese archivo no es un respaldo válido.')}}
 $('#bakF').addEventListener('change',e=>{const f=e.target.files[0];if(f)restore(f);e.target.value=''});
