@@ -1,5 +1,5 @@
 'use strict';
-const VERSION='1.1.1';
+const VERSION='1.1.2';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
@@ -130,11 +130,21 @@ $('#form').addEventListener('submit',e=>{e.preventDefault();const t=$('#txt').va
 /* ---------- Lector dentro del teléfono (sin internet) ---------- */
 let ocrWorker=null,ocrP=null;
 function loadScript(src){return new Promise((ok,ko)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=ko;document.head.appendChild(s)})}
-function getOcr(){return ocrP||(ocrP=(async()=>{if(!window.Tesseract)await loadScript('vendor/tesseract.min.js');
-  ocrWorker=await Tesseract.createWorker('eng',1,{workerPath:'vendor/worker.min.js',corePath:'vendor/core',langPath:'vendor/lang',workerBlobURL:false,gzip:true,cacheMethod:'none'});
-  await ocrWorker.setParameters({tessedit_char_whitelist:'0123456789/RLTPZXrx.- ',tessedit_pageseg_mode:'11'});return ocrWorker})().catch(e=>{ocrP=null;throw e}))}
+async function makeWorker(wl){if(!window.Tesseract)await loadScript('vendor/tesseract.min.js');
+  const w=await Tesseract.createWorker('eng',1,{workerPath:'vendor/worker.min.js',corePath:'vendor/core',langPath:'vendor/lang',workerBlobURL:false,gzip:true,cacheMethod:'none'});
+  await w.setParameters({tessedit_char_whitelist:wl,tessedit_pageseg_mode:'11'});return w}
+function getOcr(){return ocrP||(ocrP=makeWorker('0123456789/RLTPZXrx.- ').then(w=>ocrWorker=w).catch(e=>{ocrP=null;throw e}))}
+// Segundo lector, solo letras, para la marca; corre al mismo tiempo que el de medidas
+let brandW=null,brandP=null;
+function getBrandOcr(){return brandP||(brandP=makeWorker('ABCDEFGHIJKLMNOPQRSTUVWXYZ ').then(w=>brandW=w).catch(()=>{brandP=null;return null}))}
+const BR=[...new Map(BRANDS.map(b=>[b.replace(/[^a-z]/g,'').toUpperCase(),b.replace(/\s/g,'')==='bfgoodrich'?'BFGoodrich':title(b)])).entries()];
+function lev1(a,b){if(a===b)return 0;const la=a.length,lb=b.length;if(Math.abs(la-lb)>1)return 9;let i=0;while(i<la&&i<lb&&a[i]===b[i])i++;
+  if(la===lb)return a.slice(i+1)===b.slice(i+1)?1:9;const [x,y]=la>lb?[a,b]:[b,a];return x.slice(i+1)===y.slice(i)?1:9}
+// Marca tolerando una letra mal leída (solo en marcas de 6+ letras)
+function brandFuzzy(text){const tk=String(text).toUpperCase().split(/[^A-Z]+/).filter(Boolean);const c=tk.filter(t=>t.length>=4);for(let i=0;i+1<tk.length;i++)c.push(tk[i]+tk[i+1]);
+  let best=null;for(const t of c)for(const [B,name] of BR){const d=t===B?0:(B.length>=6?lev1(t,B):9);if(d<=1&&(!best||d<best.d||(d===best.d&&B.length>best.l)))best={d,name,l:B.length}}return best?best.name:''}
 // Recorta, pasa a grises, estira el contraste (y opcionalmente invierte) para letras grabadas en hule
-function prep(src,sx,sy,sw,sh,invert,angle=0){const k=Math.min(1,1200/Math.max(sw,sh));const w=Math.max(8,Math.round(sw*k)),h=Math.max(8,Math.round(sh*k));
+function prep(src,sx,sy,sw,sh,invert,angle=0,max=1200){const k=Math.min(1,max/Math.max(sw,sh));const w=Math.max(8,Math.round(sw*k)),h=Math.max(8,Math.round(sh*k));
   const c=document.createElement('canvas');const rot=angle%180!==0;c.width=rot?h:w;c.height=rot?w:h;const x=c.getContext('2d',{willReadFrequently:true});
   x.translate(c.width/2,c.height/2);x.rotate(angle*Math.PI/180);x.drawImage(src,sx,sy,sw,sh,-w/2,-h/2,w,h);x.setTransform(1,0,0,1,0,0);
   const d=x.getImageData(0,0,c.width,c.height),p=d.data,hist=new Uint32Array(256),g=new Uint8Array(p.length/4);
@@ -149,57 +159,85 @@ async function ocrBlob(blob){const w=await getOcr();const bmp=await createImageB
 /* ---------- Cámara en vivo ---------- */
 const scan=$('#scan'),vid=$('#vid');
 let stream=null,track=null,running=false,torch=false,wake=null,actx=null;
-let cand=null,hits=0,miss=0,lastAdded=null,armed=true,lastId=null,flip=false;
+let cand=null,hits=0,miss=0,lastAdded=null,armed=true,lastId=null,lastN=0,lastT=0,flip=false;
+let marcaManual=!!sMarca.value.trim(),seenBrand=null;
+sMarca.addEventListener('input',()=>{marcaManual=!!sMarca.value.trim();seenBrand=null});
+const curMarca=()=>marcaManual?title(sMarca.value):(seenBrand&&Date.now()-seenBrand.t<6000?seenBrand.name:'');
+function tickBrand(){if(!marcaManual&&document.activeElement!==sMarca){const b=curMarca();if(sMarca.value!==b)sMarca.value=b}}
+const STRICT=/\d{3}\s?\/\s?\d{2}\s?Z?R\s?\d{2}/;
 const sSt=t=>{$('#sSt').textContent=t};
 function beep(){try{const o=actx.createOscillator(),g=actx.createGain();o.frequency.value=988;g.gain.value=.2;o.connect(g);g.connect(actx.destination);o.start();o.stop(actx.currentTime+.13)}catch(e){}}
 async function startScan(){
   try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();actx.resume()}catch(e){}
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){$('#cam').click();return}
-  scan.hidden=false;$('#sLast').hidden=true;sSt('Abriendo cámara…');cand=null;hits=0;miss=0;lastAdded=null;armed=true;
+  scan.hidden=false;$('#sLast').hidden=true;sSt('Abriendo cámara…');cand=null;hits=0;miss=0;lastAdded=null;armed=true;seenBrand=null;tickBrand();
   $('#sFoto').hidden=!LS.get('llantas.key','');
+  const ready=getOcr();getBrandOcr();
   try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}})}
   catch(e){scan.hidden=true;toast('No se pudo abrir la cámara. Da permiso de cámara, o toma una foto.');$('#cam').click();return}
   vid.srcObject=stream;try{await vid.play()}catch(e){}
   track=stream.getVideoTracks()[0];let caps={};try{caps=track.getCapabilities?track.getCapabilities():{}}catch(e){}
   $('#sTorch').hidden=!caps.torch;torch=false;
   try{wake=await navigator.wakeLock.request('screen')}catch(e){}
-  sSt('Preparando lector…');
-  try{await getOcr()}catch(e){sSt('No se pudo cargar el lector. Abre la app una vez con señal.');return}
+  if(!ocrWorker)sSt('Preparando lector…');
+  try{await ready}catch(e){sSt('No se pudo cargar el lector. Abre la app una vez con señal.');return}
   if(scan.hidden)return;
-  sSt('Apunta a la medida');running=true;loop();
+  sSt('Apunta a la medida');running=true;loop();brandLoop();
 }
 function stopScan(){running=false;try{stream&&stream.getTracks().forEach(t=>t.stop())}catch(e){}stream=null;track=null;vid.srcObject=null;try{wake&&wake.release()}catch(e){}wake=null;scan.hidden=true;render();
   if(navigator.onLine&&LS.get('llantas.key','')&&queueN)readQueue()}
-function frameRegion(){const vw=vid.videoWidth,vh=vid.videoHeight,ew=vid.clientWidth,eh=vid.clientHeight;if(!vw||!ew)return null;
-  const s=Math.max(ew/vw,eh/vh),visW=ew/s,visH=eh/s,ox=(vw-visW)/2,oy=(vh-visH)/2;return[ox+visW*.05,oy+visH*.35,visW*.9,visH*.3]}
+function frameRegion(fx,fy,fw,fh){const vw=vid.videoWidth,vh=vid.videoHeight,ew=vid.clientWidth,eh=vid.clientHeight;if(!vw||!ew)return null;
+  const s=Math.max(ew/vw,eh/vh),visW=ew/s,visH=eh/s,ox=(vw-visW)/2,oy=(vh-visH)/2;return[ox+visW*fx,oy+visH*fy,visW*fw,visH*fh]}
+// Medida: solo el recuadro, imagen chica, sin pausas
 async function loop(){
   while(running){
-    const r=frameRegion();
-    if(r){try{flip=!flip;const {data}=await ocrWorker.recognize(prep(vid,r[0],r[1],r[2],r[3],flip));if(!running)break;
-      handle(findSizes(data.text).map(o=>o.medida).filter(plausible)[0])}catch(e){}}
-    await sleep(120);
+    const r=frameRegion(.05,.35,.9,.3);
+    if(r){try{flip=!flip;const {data}=await ocrWorker.recognize(prep(vid,r[0],r[1],r[2],r[3],flip,0,900));if(!running)break;
+      const m=findSizes(data.text).map(o=>o.medida).filter(plausible)[0];handle(m,!!m&&STRICT.test(data.text.toUpperCase()))}catch(e){}}
+    tickBrand();await sleep(20);
   }
 }
-function handle(m){
-  if(!m){miss++;if(miss>=3){cand=null;hits=0;if(!armed){armed=true}sSt(lastAdded?'Apunta a la siguiente':'Apunta a la medida')}return}
+// Marca: toda la pantalla (la marca suele estar lejos de la medida)
+async function brandLoop(){
+  const w=await getBrandOcr();if(!w)return;let fl=false;
+  while(running){
+    const r=frameRegion(0,.1,1,.8);
+    if(r&&!marcaManual){try{fl=!fl;const {data}=await w.recognize(prep(vid,r[0],r[1],r[2],r[3],fl,0,900));if(!running)break;
+      const b=brandFuzzy(data.text);if(b)onBrand(b)}catch(e){}}
+    await sleep(marcaManual?500:20);
+  }
+}
+function onBrand(b){
+  if(marcaManual)return;seenBrand={name:b,t:Date.now()};tickBrand();
+  // Si la medida se agregó hace un momento sin marca, se la pone
+  const v=lastId&&inv[lastId];
+  if(v&&!v.marca&&Date.now()-lastT<6000){const nid=keyOf(v.medida,b,v.piso,v.ubic),n=Math.min(lastN,v.cantidad),pv=inv[nid]?{...inv[nid]}:null;
+    undoStack.push([{id:lastId,prev:{...v}},{id:nid,prev:pv}]);
+    put(lastId,v.cantidad-n>0?{...v,cantidad:v.cantidad-n}:null);put(nid,{...v,marca:b,cantidad:(pv?pv.cantidad:0)+n,t:Date.now()});
+    lastId=nid;save();showLast()}
+}
+function handle(m,sure){
+  if(!m){miss++;if(miss>=3){cand=null;hits=0;armed=true;sSt(lastAdded?'Apunta a la siguiente':'Apunta a la medida')}return}
   miss=0;
   if(m===lastAdded&&!armed){sSt('Ya agregada. Pasa a la siguiente');return}
   if(cand===m)hits++;else{cand=m;hits=1}
-  if(hits<2){sSt('Leyendo '+m+'…');return}
-  const ubic=curUbic(),marca=title(sMarca.value);
+  if(hits<2&&!sure){sSt('Leyendo '+m+'…');return}
+  const ubic=curUbic(),marca=curMarca();
   apply([{medida:m,marca,cantidad:1,piso:'?',ubic}],true);
-  lastId=keyOf(m,marca,'?',ubic);lastAdded=m;armed=false;cand=null;hits=0;
+  lastId=keyOf(m,marca,'?',ubic);lastN=1;lastT=Date.now();lastAdded=m;armed=false;cand=null;hits=0;
   beep();scan.classList.add('hit');setTimeout(()=>scan.classList.remove('hit'),500);
   sSt('Agregada correctamente');showLast();
 }
-function showLast(){const v=inv[lastId];if(!v){$('#sLast').hidden=true;return}$('#sLast').hidden=false;$('#sLastT').textContent=v.medida+' · llevas '+v.cantidad}
+function showLast(){const v=inv[lastId];if(!v){$('#sLast').hidden=true;return}$('#sLast').hidden=false;$('#sLastT').textContent=v.medida+(v.marca?' '+v.marca:'')+' · llevas '+v.cantidad}
 $('#start').onclick=startScan;$('#sEnd').onclick=stopScan;
-$('#sPlus').onclick=()=>{if(lastId&&inv[lastId]){change(lastId,1);showLast();beep()}};
-$('#sUndo').onclick=()=>{undo();$('#sLast').hidden=true;lastAdded=null;armed=true;sSt('Apunta a la medida')};
+$('#sPlus').onclick=()=>{if(lastId&&inv[lastId]){change(lastId,1);lastN++;showLast();beep()}};
+$('#sUndo').onclick=()=>{undo();$('#sLast').hidden=true;lastAdded=null;lastId=null;armed=true;sSt('Apunta a la medida')};
 $('#sTorch').onclick=async()=>{try{torch=!torch;await track.applyConstraints({advanced:[{torch}]});$('#sTorch').textContent=torch?'Apagar linterna':'Linterna'}catch(e){$('#sTorch').hidden=true}};
 $('#sFoto').onclick=async()=>{try{const c=document.createElement('canvas');const k=Math.min(1,1568/Math.max(vid.videoWidth,vid.videoHeight));c.width=vid.videoWidth*k;c.height=vid.videoHeight*k;c.getContext('2d').drawImage(vid,0,0,c.width,c.height);
   const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.85));await DB.add({id:Date.now()+'-'+Math.random().toString(36).slice(2,7),blob,ubic:curUbic(),t:Date.now()});await updQueue();toast('Foto guardada para leer con Claude')}catch(e){toast('No se pudo guardar la foto')}};
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&!scan.hidden)stopScan()});
+// El lector se prepara al abrir la app, para que la cámara arranque leyendo de inmediato
+setTimeout(()=>{getOcr().catch(()=>{})},600);
 
 /* ---------- Fotos guardadas (para Claude, cuando haya señal) ---------- */
 const DB={db:null,async open(){if(this.db)return this.db;this.db=await new Promise((ok,ko)=>{const r=indexedDB.open('llantas',1);r.onupgradeneeded=()=>r.result.createObjectStore('fotos',{keyPath:'id'});r.onsuccess=()=>ok(r.result);r.onerror=()=>ko(r.error)});return this.db},
@@ -214,7 +252,7 @@ async function toJpeg(file,max=1568){try{const bmp=await createImageBitmap(file)
 // Respaldo si la cámara en vivo no abre: una foto normal
 async function onPhoto(f){if(!f)return;const blob=await toJpeg(f);const ubic=curUbic();
   pendTitle='Leyendo la foto…';pend=[];pendNote='';pendRender();$('#pend').querySelector('.prow').hidden=true;
-  const t=await ocrBlob(blob).catch(()=>'');const items=parseText(t,ubic).slice(0,1).map(x=>({...x,cantidad:1,marca:sMarca.value,chk:true}));
+  const t=await ocrBlob(blob).catch(()=>'');const items=parseText(t,ubic).slice(0,1).map(x=>({...x,cantidad:1,marca:brandFuzzy(t)||sMarca.value,chk:true}));
   if(!items.length){try{await DB.add({id:Date.now()+'-f',blob,ubic,t:Date.now()});await updQueue()}catch(e){}}
   pendShow(items,'Revisa la medida',items.length?'':'No se pudo leer. La foto quedó guardada para leerla con Claude cuando haya señal.')}
 $('#cam').addEventListener('change',e=>{onPhoto(e.target.files[0]);e.target.value=''});
