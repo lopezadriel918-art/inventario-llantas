@@ -1,5 +1,5 @@
 'use strict';
-const VERSION='1.6.1';
+const VERSION='2.1.0';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
@@ -202,19 +202,16 @@ function beep(){try{const o=actx.createOscillator(),g=actx.createGain();o.freque
 async function startScan(){
   try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();actx.resume()}catch(e){}
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){$('#cam').click();return}
-  scan.hidden=false;mManual=moManual=false;setStep('marca');sSt('Abriendo cámara…');
-  $('#sFoto').hidden=!LS.get('llantas.key','');
-  const ready=getOcr();getBrandOcr();
+  scan.hidden=false;step='foto';scan.classList.remove('s1');scan.classList.add('foto');for(const id of ['sOk','sChg','sLast','sQty'])$('#'+id).hidden=true;$('#sShot').hidden=false;updShot();sSt('Abriendo cámara…');
+  $('#sFoto').hidden=true;
   try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}})}
   catch(e){scan.hidden=true;toast('No se pudo abrir la cámara. Da permiso de cámara, o toma una foto.');$('#cam').click();return}
   vid.srcObject=stream;try{await vid.play()}catch(e){}
   track=stream.getVideoTracks()[0];let caps={};try{caps=track.getCapabilities?track.getCapabilities():{}}catch(e){}
   $('#sTorch').hidden=!caps.torch;torch=false;
   try{wake=await navigator.wakeLock.request('screen')}catch(e){}
-  if(!ocrWorker)sSt('Preparando lector…');
-  try{await ready}catch(e){sSt('No se pudo cargar el lector. Abre la app una vez con señal.');return}
   if(scan.hidden)return;
-  setStep(step);running=true;loop();wordsLoop();
+  sSt('Encuadra la etiqueta completa');
 }
 function stopScan(){running=false;try{stream&&stream.getTracks().forEach(t=>t.stop())}catch(e){}stream=null;track=null;vid.srcObject=null;try{wake&&wake.release()}catch(e){}wake=null;scan.hidden=true;render();
   if(navigator.onLine&&LS.get('llantas.key','')&&queueN)readQueue()}
@@ -276,15 +273,20 @@ function handle(m,sure){
 
 /* Paso 4: elegir cuántas hay */
 let qM=null,qN=1;
-function updQ(){$('#qN').textContent=qN;$('#qAdd').textContent='Agregar '+qN;document.querySelectorAll('#sQty .chips button').forEach(b=>b.classList.toggle('on',+b.dataset.n===qN))}
-function askQty(m){qM=m;qN=1;step='cant';cand=null;hits=0;beep();$('#sLast').hidden=true;$('#sChg').hidden=true;$('#sQty').hidden=false;
-  $('#sQtyT').textContent=[m,curMarca(),curModelo()].filter(Boolean).join(' ');updQ();sSt('¿Cuántas hay?')}
-function endQty(add){if(step!=='cant')return;$('#sQty').hidden=true;$('#sChg').hidden=false;step='medida';lastAdded=qM;armed=false;miss=0;
-  if(!add){sSt('No se agregó. Pasa a la siguiente');return}
-  const ubic=curUbic(),marca=curMarca(),modelo=curModelo();
-  apply([{medida:qM,marca,modelo,cantidad:qN,piso:'?',ubic}],true);lastId=keyOf(qM,marca,'?',ubic,modelo);
-  beep();scan.classList.add('hit');setTimeout(()=>scan.classList.remove('hit'),500);
-  sSt(qN===1?'Agregada correctamente':qN+' agregadas correctamente');showLast()}
+function updQ(){$('#qN').textContent=qN;$('#qAdd').textContent='Guardar × '+qN;document.querySelectorAll('#sQty .chips button').forEach(b=>b.classList.toggle('on',+b.dataset.n===qN))}
+// Modo rápido: solo se guarda la foto de la etiqueta; Claude la lee después
+let shotBlob=null;
+function updShot(){$('#sShot').textContent=queueN?'Guardar etiqueta · llevas '+queueN:'Guardar etiqueta'}
+$('#sShot').onclick=async()=>{if(!vid.videoWidth)return;try{vid.pause()}catch(e){}
+  const c=document.createElement('canvas');const k=Math.min(1,1568/Math.max(vid.videoWidth,vid.videoHeight));c.width=Math.round(vid.videoWidth*k);c.height=Math.round(vid.videoHeight*k);c.getContext('2d').drawImage(vid,0,0,c.width,c.height);
+  shotBlob=await new Promise(r=>c.toBlob(r,'image/jpeg',.85));beep();
+  qN=1;step='cant';$('#sShot').hidden=true;$('#sQty').hidden=false;$('#sQtyT').textContent='Etiqueta capturada';updQ();sSt('¿Cuántas hay de esta?')};
+async function endQty(add){if(step!=='cant')return;$('#sQty').hidden=true;$('#sShot').hidden=false;step='foto';try{vid.play()}catch(e){}
+  const b=shotBlob;shotBlob=null;
+  if(!add||!b){sSt('No se guardó. Encuadra la siguiente');return}
+  try{await DB.add({id:Date.now()+'-'+Math.random().toString(36).slice(2,7),blob:b,ubic:curUbic(),qty:qN,t:Date.now()});await updQueue();updShot();
+    scan.classList.add('hit');setTimeout(()=>scan.classList.remove('hit'),500);sSt('Guardada correctamente. Encuadra la siguiente')}
+  catch(e){sSt('No se pudo guardar la foto')}}
 $('#qMinus').onclick=()=>{qN=Math.max(1,qN-1);updQ()};$('#qPlus').onclick=()=>{qN++;updQ()};
 $('#sQty .chips').addEventListener('click',e=>{const b=e.target.closest('button');if(b){qN=+b.dataset.n;updQ()}});
 $('#qAdd').onclick=()=>endQty(true);$('#qCancel').onclick=()=>endQty(false);
@@ -299,7 +301,7 @@ $('#sTorch').onclick=async()=>{try{torch=!torch;await track.applyConstraints({ad
 $('#sFoto').onclick=async()=>{try{const c=document.createElement('canvas');const k=Math.min(1,1568/Math.max(vid.videoWidth,vid.videoHeight));c.width=vid.videoWidth*k;c.height=vid.videoHeight*k;c.getContext('2d').drawImage(vid,0,0,c.width,c.height);
   const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.85));await DB.add({id:Date.now()+'-'+Math.random().toString(36).slice(2,7),blob,ubic:curUbic(),t:Date.now()});await updQueue();toast('Foto guardada para leer con Claude')}catch(e){toast('No se pudo guardar la foto')}};
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&!scan.hidden)stopScan()});
-setTimeout(()=>{getOcr().catch(()=>{})},600);
+
 
 /* ---------- Fotos guardadas (para Claude, cuando haya señal) ---------- */
 const DB={db:null,async open(){if(this.db)return this.db;this.db=await new Promise((ok,ko)=>{const r=indexedDB.open('llantas',1);r.onupgradeneeded=()=>r.result.createObjectStore('fotos',{keyPath:'id'});r.onsuccess=()=>ok(r.result);r.onerror=()=>ko(r.error)});return this.db},
@@ -308,8 +310,13 @@ const DB={db:null,async open(){if(this.db)return this.db;this.db=await new Promi
 let queueN=0;
 async function updQueue(){try{queueN=(await DB.all()).length}catch(e){queueN=0}
   $('#queue').hidden=!queueN;const key=!!LS.get('llantas.key','');const on=navigator.onLine;
-  $('#qT').textContent=queueN+(queueN===1?' foto guardada':' fotos guardadas')+(on?(key?'':' — falta la clave de Claude en Más opciones'):' — se leen cuando haya señal');
-  $('#qGo').hidden=!(on&&key)}
+  $('#qT').textContent=queueN+(queueN===1?' etiqueta guardada':' etiquetas guardadas')+(on?(key?'':'. Pon la clave de Claude en Más opciones para leerlas solas, o mándalas al chat.'):'. Se leen cuando haya señal.');
+  $('#qGo').hidden=!(on&&key);$('#qShare').hidden=key}
+$('#qShare').onclick=async()=>{let recs=[];try{recs=(await DB.all()).slice(0,10)}catch(e){}
+  const files=recs.map((r,i)=>new File([r.blob],'llanta-'+(i+1)+'_x'+(r.qty||1)+(r.ubic?'_'+r.ubic.replace(/[^\w]+/g,'-'):'')+'.jpg',{type:'image/jpeg'}));
+  try{if(files.length&&navigator.canShare&&navigator.canShare({files})){await navigator.share({files});toast('Enviadas '+files.length+'. Cuando Claude te dé el archivo, impórtalo y vacía las fotos.')}else toast('Este teléfono no deja compartir fotos desde la app.')}catch(e){}};
+$('#qClear').onclick=async e=>{const b=e.currentTarget;if(!b.classList.contains('sure')){b.classList.add('sure');b.textContent='¿Borrar fotos?';setTimeout(()=>{b.classList.remove('sure');b.textContent='Vaciar'},3000);return}
+  b.classList.remove('sure');b.textContent='Vaciar';try{for(const r of await DB.all())await DB.del(r.id)}catch(_){}updQueue()};
 async function toJpeg(file,max=1568){try{const bmp=await createImageBitmap(file);const k=Math.min(1,max/Math.max(bmp.width,bmp.height));const c=document.createElement('canvas');c.width=Math.round(bmp.width*k);c.height=Math.round(bmp.height*k);c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);return await new Promise(r=>c.toBlob(b=>r(b||file),'image/jpeg',.85))}catch(e){return file}}
 // Respaldo si la cámara en vivo no abre: una foto normal
 async function onPhoto(f){if(!f)return;const blob=await toJpeg(f);const ubic=curUbic();
@@ -321,7 +328,7 @@ $('#cam').addEventListener('change',e=>{onPhoto(e.target.files[0]);e.target.valu
 $('#qGo').onclick=()=>readQueue();
 
 /* ---------- Claude (opcional, con señal) ---------- */
-const PROMPT_FOTO='Eres experto en llantas de una llantera en México. La foto es de llantas en una bodega, quizá con poca luz, flash o borrosa. Agrupa las llantas iguales (misma medida, marca y piso) y para cada grupo da: medida leída del costado (formatos 205/55R16, P215/65R15, LT265/75R16, 31x10.50R15, 11R22.5, 295/80R22.5; ignora índices de carga/velocidad y DOT), marca, modelo (nombre del diseño, p. ej. PRIMACY 4; "" si no se lee), cantidad (cuenta todas, incluso apiladas o parcialmente visibles), piso (vida de la banda: "Nueva" si tiene etiqueta, pelitos/rebabas o banda completa; si no "90%","80%","70%","60%","50%","40%","30%","20%" o "Lisa"; "?" si no se ve la banda), iguales (cuántas del grupo NO tienen etiqueta ni medida visible pero son claramente iguales a las que sí: mismo dibujo, ancho y rin), seguro (false si algún dígito de la medida es dudoso). No inventes medidas. Responde SOLO JSON: {"llantas":[{"medida":"205/55R16","marca":"Michelin","modelo":"PRIMACY 4","cantidad":4,"piso":"70%","iguales":2,"seguro":true}],"nota":"frase corta en español si algo no se leyó o cómo tomar mejor la foto"}';
+const PROMPT_FOTO='Eres experto en llantas de una llantera en México. La foto es de la etiqueta o del costado de una llanta (o de varias) en una bodega, quizá con poca luz, flash, de cabeza o borrosa. Lee todo el texto de la etiqueta. Agrupa las llantas iguales (misma medida, marca y piso) y para cada grupo da: medida leída del costado (formatos 205/55R16, P215/65R15, LT265/75R16, 31x10.50R15, 11R22.5, 295/80R22.5; ignora índices de carga/velocidad y DOT), marca, modelo (nombre del diseño, p. ej. PRIMACY 4; "" si no se lee), cantidad (cuenta todas, incluso apiladas o parcialmente visibles), piso (vida de la banda: "Nueva" si tiene etiqueta, pelitos/rebabas o banda completa; si no "90%","80%","70%","60%","50%","40%","30%","20%" o "Lisa"; "?" si no se ve la banda), iguales (cuántas del grupo NO tienen etiqueta ni medida visible pero son claramente iguales a las que sí: mismo dibujo, ancho y rin), seguro (false si algún dígito de la medida es dudoso). No inventes medidas. Responde SOLO JSON: {"llantas":[{"medida":"205/55R16","marca":"Michelin","modelo":"PRIMACY 4","cantidad":4,"piso":"70%","iguales":2,"seguro":true}],"nota":"frase corta en español si algo no se leyó o cómo tomar mejor la foto"}';
 const PROMPT_LISTA='Esta imagen es un inventario de llantas (lista en papel, pizarrón o pantalla). Extrae cada renglón. Responde SOLO JSON: {"llantas":[{"medida":"205/55R16","marca":"Michelin","modelo":"","cantidad":4,"piso":"?","ubic":""}],"nota":""}. Medida en formato 205/55R16. Si no hay cantidad pon 1. No inventes.';
 const b64=b=>new Promise((ok,ko)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]);r.onerror=ko;r.readAsDataURL(b)});
 async function claude(blobs,prompt){
@@ -339,17 +346,17 @@ let reading=false;
 async function readQueue(){
   if(reading)return;reading=true;$('#qGo').disabled=true;
   let recs=[];try{recs=await DB.all()}catch(e){}
-  const found=[],notes=[];let done=0,err='';
-  pendTitle='Leyendo con Claude…';pend=[];pendNote=recs.length+(recs.length===1?' foto':' fotos');pendRender();$('#pend').querySelector('.prow').hidden=true;
-  for(const r of recs){
-    try{const j=await claude([r.blob],PROMPT_FOTO);const l=Array.isArray(j&&j.llantas)?j.llantas:[];
-      for(const x of l)if(x&&x.medida)found.push({medida:x.medida,marca:x.marca||'',modelo:x.modelo||'',cantidad:x.cantidad,piso:x.piso,ubic:r.ubic,iguales:+x.iguales||0,chk:x.seguro===false});
-      if(j&&j.nota)notes.push(String(j.nota));await DB.del(r.id);done++;
-      const pn=$('#pend').querySelector('.pnote');if(pn)pn.textContent=done+' de '+recs.length+' leídas';
-    }catch(e){err=ERR[e&&e.code]||ERR.error;if(e&&['offline','badkey','credit','nokey'].includes(e.code))break}
-  }
+  const found=[],notes=[];let done=0,err='',stop=false,blank=0;
+  pendTitle='Leyendo con Claude…';pend=[];pendNote='0 de '+recs.length;pendRender();$('#pend').querySelector('.prow').hidden=true;
+  const run=async r=>{try{const j=await claude([r.blob],PROMPT_FOTO);const l=(Array.isArray(j&&j.llantas)?j.llantas:[]).filter(x=>x&&(x.medida||x.marca));
+      if(!l.length){blank++;found.push({medida:'',marca:'',modelo:'',cantidad:r.qty||1,piso:'?',ubic:r.ubic,chk:true})}
+      for(const x of l)found.push({medida:x.medida||'',marca:x.marca||'',modelo:x.modelo||'',cantidad:r.qty&&l.length===1?r.qty:x.cantidad,piso:x.piso,ubic:r.ubic,iguales:+x.iguales||0,chk:x.seguro===false||!x.medida});
+      if(j&&j.nota&&!l.length)notes.push(String(j.nota));await DB.del(r.id);done++;
+      const pn=$('#pend').querySelector('.pnote');if(pn)pn.textContent=done+' de '+recs.length;
+    }catch(e){err=ERR[e&&e.code]||ERR.error;if(e&&['offline','badkey','credit','nokey'].includes(e.code))stop=true}};
+  for(let i=0;i<recs.length&&!stop;i+=3)await Promise.all(recs.slice(i,i+3).map(run));
   reading=false;$('#qGo').disabled=false;await updQueue();
-  pendShow(found,'Revisa y agrega',[err,...new Set(notes)].filter(Boolean).join(' '));
+  pendShow(found,'Revisa y agrega',[err,blank?blank+(blank===1?' etiqueta no se pudo leer: escribe':' etiquetas no se pudieron leer: escribe')+' la medida en los renglones en rojo o quítalos.':''].filter(Boolean).join(' '));
 }
 
 /* ---------- Importar ---------- */
@@ -442,8 +449,58 @@ fetch('catalogo.json').then(r=>r.json()).then(j=>{
   $('#ver').textContent='Versión '+VERSION+' · catálogo: '+BR.length+' marcas, '+Object.values(CAT).reduce((a,v)=>a+v.length,0)+' modelos';
 }).catch(()=>{});
 
+/* ---------- Comprobar un inventario de Excel (conteo rápido) ---------- */
+let chk=LS.get('llantas.chk',null),cFil='pend',cRin='',cQ='';
+const cSave=()=>LS.set('llantas.chk',chk);
+const rinOf=m=>{const x=String(m).toUpperCase().match(/(\d{2}(?:\.5)?)\s*[A-Z]*\s*$/);return x?x[1]:''};
+const cKey=m=>{const n=(String(m).match(/\d+(?:\.\d+)?/g)||[]).map(Number);return[+rinOf(m)||0,n[0]||0,n[1]||0]};
+function sheetRows(rows){rows=rows.map(r=>(r||[]).map(c=>c==null?'':String(c).trim()));
+  const hi=rows.slice(0,15).findIndex(r=>r.some(c=>/^medida/i.test(c))&&r.some(c=>/^(pzs|pzas|piezas|unidades|cant|exist)/i.test(c)));if(hi<0)return null;
+  const H=rows[hi],ix=re=>H.findIndex(c=>re.test(c));const iq=ix(/^(pzs|pzas|piezas|unidades|cant|exist)/i),im=ix(/^medida/i),ib=ix(/^(marca|descrip|modelo)/i),ic=ix(/^costo/i);
+  const out=[];for(const r of rows.slice(hi+1)){const med=(r[im]||'').replace(/\s+/g,' ');if(!med)continue;const n=parseFloat(String(r[iq]).replace(/[^\d.-]/g,''));
+    out.push({m:med,b:ib>=0?r[ib]||'':'',c:ic>=0?r[ic]||'':'',s:isFinite(n)?n:0,r:null})}
+  return out}
+async function chkLoad(f){
+  try{if(!window.XLSX)await loadScript('vendor/xlsx.full.min.js');const wb=XLSX.read(await f.arrayBuffer());
+    const sh=wb.SheetNames.map(n=>({n,rows:sheetRows(XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,raw:false,defval:''}))})).filter(x=>x.rows&&x.rows.length);
+    if(!sh.length){toast('No encontré columnas de PZS y MEDIDA en ese archivo.');return}
+    const use=x=>{x.rows.sort((a,b)=>{const p=cKey(a.m),q=cKey(b.m);return p[0]-q[0]||p[1]-q[1]||p[2]-q[2]||a.b.localeCompare(b.b)});chk={name:f.name,sheet:x.n,rows:x.rows};cSave();cFil='pend';cRin='';cQ='';$('#cQ').value='';chkOpen()};
+    if(sh.length===1){use(sh[0]);return}
+    $('#chk').hidden=false;$('#cProg').textContent='¿Qué hoja quieres comprobar?';$('#cRin').innerHTML='';
+    $('#cList').innerHTML=sh.map((x,i)=>`<button class="big" data-sh="${i}" style="margin:8px 0;font-size:20px">${esc(x.n)} · ${x.rows.length} renglones</button>`).join('');
+    $('#cList').onclick=e=>{const b=e.target.closest('[data-sh]');if(b){$('#cList').onclick=null;use(sh[+b.dataset.sh])}};
+  }catch(e){toast('No se pudo leer ese archivo.')}}
+function cProg(){const R=chk.rows,d=R.filter(r=>r.r!=null).length,df=R.filter(r=>r.r!=null&&r.r!==r.s).length;$('#cProg').textContent=d+' de '+R.length+' revisadas · '+df+(df===1?' diferencia':' diferencias')}
+function cRow(r,i){const st=r.r==null?'':(r.r===r.s?' ok':' dif');
+  return `<div class="cr${st}" data-i="${i}"><div class="ci"><b>${esc(r.m)}</b><span>${esc(r.b)}</span><i>Sistema: ${esc(r.s)}${r.r!=null&&r.r!==r.s?' · diferencia '+(r.r-r.s>0?'+':'')+(r.r-r.s):''}</i></div><div class="qty"><button data-a="dec" aria-label="Menos">−</button><output>${r.r==null?r.s:r.r}</output><button data-a="inc" aria-label="Más">+</button></div><button class="cok" data-a="ok" aria-label="Está bien">✓</button></div>`}
+function chkRender(){const R=chk.rows,k=nk(cQ);
+  const rins=[...new Set(R.map(r=>rinOf(r.m)).filter(Boolean))].sort((a,b)=>a-b);
+  $('#cRin').innerHTML=`<button data-r="" class="${cRin?'':'on'}">Todos</button>`+rins.map(x=>{const left=R.filter(r=>rinOf(r.m)===x&&r.r==null).length;return `<button data-r="${esc(x)}" class="${cRin===x?'on':''}">R${esc(x)}${left?' · '+left:' ✓'}</button>`}).join('');
+  document.querySelectorAll('#cFil button').forEach(b=>b.classList.toggle('on',b.dataset.f===cFil));
+  const vis=R.map((r,i)=>[r,i]).filter(([r])=>(!cRin||rinOf(r.m)===cRin)&&(!k||nk(r.m+r.b).includes(k))&&(cFil==='all'||(cFil==='pend'?r.r==null:(r.r!=null&&r.r!==r.s))));
+  $('#cList').innerHTML=vis.length?vis.map(([r,i])=>cRow(r,i)).join(''):`<div class="empty">${cFil==='pend'?'No queda nada pendiente aquí.':'Nada que mostrar.'}</div>`;cProg()}
+function chkOpen(){if(!chk){$('#chkF').click();return}$('#chk').hidden=false;chkRender()}
+$('#chkBtn').onclick=chkOpen;$('#cClose').onclick=()=>{$('#chk').hidden=true};
+$('#chkF').addEventListener('change',e=>{const f=e.target.files[0];if(f)chkLoad(f);e.target.value=''});
+$('#cQ').addEventListener('input',e=>{cQ=e.target.value;chkRender()});
+$('#cRin').addEventListener('click',e=>{const b=e.target.closest('button');if(b){cRin=b.dataset.r;chkRender();$('#chk').scrollTop=0}});
+$('#cFil').addEventListener('click',e=>{const b=e.target.closest('button');if(b){cFil=b.dataset.f;chkRender()}});
+$('#cList').addEventListener('click',e=>{const b=e.target.closest('button[data-a]');if(!b||!chk)return;const el=b.closest('.cr'),i=+el.dataset.i,r=chk.rows[i],a=b.dataset.a;
+  if(a==='ok')r.r=r.r===r.s?null:r.s;else r.r=Math.max(0,(r.r==null?r.s:r.r)+(a==='inc'?1:-1));
+  cSave();el.outerHTML=cRow(r,i);cProg()});
+$('#cAdd').onclick=()=>{const f=$('#cNewRow');f.hidden=!f.hidden;if(!f.hidden)$('#cnM').focus()};
+$('#cNewRow').addEventListener('submit',e=>{e.preventDefault();const m=$('#cnM').value.trim();if(!m||!chk)return;const n=Math.max(0,Math.round(+$('#cnN').value||1));
+  chk.rows.push({m,b:$('#cnB').value.trim().toUpperCase()+' (NO ESTABA EN LISTA)',c:'',s:0,r:n});cSave();$('#cnM').value='';$('#cnB').value='';$('#cnN').value='1';$('#cNewRow').hidden=true;cFil='dif';chkRender();toast('Agregada como diferencia')});
+$('#cExp').onclick=async()=>{if(!chk)return;const rows=[['PZS SISTEMA','MEDIDA','MARCA','COSTO','CONTEO','DIFERENCIA','ESTADO'],...chk.rows.map(r=>[r.s,r.m,r.b,r.c,r.r==null?'':r.r,r.r==null?'':r.r-r.s,r.r==null?'SIN REVISAR':(r.r===r.s?'OK':'DIFERENCIA')])];
+  try{if(!window.XLSX)await loadScript('vendor/xlsx.full.min.js');const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(rows),'Conteo');
+    const dif=rows.filter((r,i)=>i===0||r[6]==='DIFERENCIA');XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(dif),'Diferencias');
+    shareFile('conteo-'+today()+'.xlsx','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',XLSX.write(wb,{type:'array',bookType:'xlsx'}))}
+  catch(e){const c=v=>'"'+String(v).replace(/"/g,'""')+'"';shareFile('conteo-'+today()+'.csv','text/csv','﻿'+rows.map(r=>r.map(c).join(',')).join('\r\n'))}};
+$('#cNew').onclick=e=>{const b=e.currentTarget;if(!b.classList.contains('sure')){b.classList.add('sure');b.textContent='¿Borrar este conteo?';setTimeout(()=>{b.classList.remove('sure');b.textContent='Cargar otro'},3000);return}
+  b.classList.remove('sure');b.textContent='Cargar otro';chk=null;cSave();$('#chk').hidden=true;$('#chkF').click()};
+
 /* ---------- Sin conexión ---------- */
-addEventListener('online',updQueue);addEventListener('offline',updQueue);
+addEventListener('online',()=>{updQueue().then(()=>{if(queueN&&LS.get('llantas.key','')&&scan.hidden)readQueue()})});addEventListener('offline',updQueue);
 if('serviceWorker' in navigator){const had=!!navigator.serviceWorker.controller;let rl=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(had&&!rl&&scan.hidden){rl=true;location.reload()}});navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(reg=>{
   reg.addEventListener('updatefound',()=>{const w=reg.installing;w&&w.addEventListener('statechange',()=>{if(w.state==='installed'&&navigator.serviceWorker.controller)toast('App actualizada. Ciérrala y ábrela para ver lo nuevo.')})})}).catch(()=>{})}
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
