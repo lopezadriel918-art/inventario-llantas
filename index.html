@@ -77,6 +77,14 @@ details h3{font-size:14px;margin:10px 0 0;color:var(--mut);font-weight:700}
 .last{background:#35d07f;color:#06210f;border-radius:14px;padding:8px 8px 8px 14px;display:flex;align-items:center;justify-content:space-between;gap:8px;font-weight:700}
 .last div{display:flex;gap:6px}
 .last button{background:#06210f;color:#fff;border:0;min-height:44px}
+.qp{background:#111e;border:1px solid #fff3;border-radius:16px;padding:12px;display:grid;gap:10px}
+.qp p{margin:0;text-align:center;font-weight:800;font-size:18px}
+.qrow{display:flex;align-items:center;justify-content:center;gap:14px}
+.qrow button{width:64px;min-height:56px;font-size:28px;background:#333;color:#fff;border:0}
+.qrow output{font-size:44px;font-weight:800;min-width:70px;text-align:center;font-variant-numeric:tabular-nums}
+.chips{display:grid;grid-template-columns:repeat(8,1fr);gap:6px}
+.chips button{padding:0;min-height:44px;background:#333;color:#fff;border:0}
+.chips button.on{background:var(--y);color:var(--yi)}
 .sbtn{display:flex;gap:8px;flex-wrap:wrap}.sbtn button{flex:1;background:#222c;color:#fff;border-color:#fff4}
 .sbtn .end{background:var(--y);color:var(--yi);border:0}
 @media(max-width:400px){.pi{grid-template-columns:1fr}}
@@ -87,7 +95,7 @@ details h3{font-size:14px;margin:10px 0 0;color:var(--mut);font-weight:700}
 <p class="sum" id="sum">0 piezas</p>
 
 <button class="go big" id="start"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="4"/></svg>Iniciar cámara</button>
-<p class="tip">Primero lee la marca y el modelo; al confirmar, lee la medida y la agrega sola. Sin internet.</p>
+<p class="tip">Primero lee la marca y el modelo; al confirmar, lee la medida y eliges cuántas hay. Sin internet.</p>
 <input id="cam" type="file" accept="image/*" capture="environment" hidden>
 
 <div class="queue" id="queue" hidden><span id="qT"></span><button class="go" id="qGo">Leer ahora</button></div>
@@ -122,6 +130,10 @@ details h3{font-size:14px;margin:10px 0 0;color:var(--mut);font-weight:700}
   <div class="stop"><input id="sUbic" placeholder="Lugar (Estante A)" autocomplete="off" aria-label="Lugar" style="grid-column:1/-1"><input id="sMarca" placeholder="Marca" autocomplete="off" aria-label="Marca"><input id="sModelo" placeholder="Modelo" autocomplete="off" aria-label="Modelo"></div>
   <div class="sbot">
     <p id="sSt">Abriendo cámara…</p>
+    <div class="qp" id="sQty" hidden><p id="sQtyT"></p>
+      <div class="qrow"><button id="qMinus" aria-label="Menos">−</button><output id="qN">1</output><button id="qPlus" aria-label="Más">+</button></div>
+      <div class="chips"><button data-n="1">1</button><button data-n="2">2</button><button data-n="3">3</button><button data-n="4">4</button><button data-n="6">6</button><button data-n="8">8</button><button data-n="10">10</button><button data-n="12">12</button></div>
+      <div class="sbtn"><button id="qCancel">No agregar</button><button class="end" id="qAdd" style="flex:2">Agregar 1</button></div></div>
     <div class="last" id="sLast" hidden><span id="sLastT"></span><div><button id="sPlus">+1</button><button id="sUndo">Deshacer</button></div></div>
     <button class="go big" id="sOk" style="min-height:64px;font-size:20px">Seguir sin marca</button>
     <div class="sbtn"><button id="sChg" hidden>Cambiar marca</button><button id="sTorch" hidden>Linterna</button><button id="sFoto" hidden>Foto detallada</button><button class="end" id="sEnd">Terminar</button></div>

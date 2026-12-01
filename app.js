@@ -1,5 +1,5 @@
 'use strict';
-const VERSION='1.2.0';
+const VERSION='1.3.0';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
@@ -174,7 +174,7 @@ const STRICT=/\d{3}\s?\/\s?\d{2}\s?Z?R\s?\d{2}/;
 const sSt=t=>{$('#sSt').textContent=t};
 function updOk(){const t=[curMarca(),curModelo()].filter(Boolean).join(' ');$('#sOk').textContent=t?'Confirmar: '+t:'Seguir sin marca'}
 sMarca.addEventListener('input',()=>{mManual=true;updOk()});sModelo.addEventListener('input',()=>{moManual=true;updOk()});
-function setStep(st){step=st;scan.classList.toggle('s1',st==='marca');$('#sOk').hidden=st!=='marca';$('#sChg').hidden=st!=='medida';$('#sLast').hidden=true;
+function setStep(st){step=st;scan.classList.toggle('s1',st==='marca');$('#sOk').hidden=st!=='marca';$('#sChg').hidden=st!=='medida';$('#sLast').hidden=true;$('#sQty').hidden=true;
   if(st==='marca'){updOk();sSt('1. Apunta a la marca y al modelo')}
   else{cand=null;hits=0;miss=0;lastAdded=null;armed=true;LS.set('llantas.marca',sMarca.value.trim());LS.set('llantas.modelo',sModelo.value.trim());sSt('2. Apunta a la medida')}}
 function beep(){try{const o=actx.createOscillator(),g=actx.createGain();o.frequency.value=988;g.gain.value=.2;o.connect(g);g.connect(actx.destination);o.start();o.stop(actx.currentTime+.13)}catch(e){}}
@@ -229,12 +229,22 @@ function handle(m,sure){
   if(m===lastAdded&&!armed){sSt('Ya agregada. Pasa a la siguiente');return}
   if(cand===m)hits++;else{cand=m;hits=1}
   if(hits<2&&!sure){sSt('Leyendo '+m+'…');return}
-  const ubic=curUbic(),marca=curMarca(),modelo=curModelo();
-  apply([{medida:m,marca,modelo,cantidad:1,piso:'?',ubic}],true);
-  lastId=keyOf(m,marca,'?',ubic,modelo);lastAdded=m;armed=false;cand=null;hits=0;
-  beep();scan.classList.add('hit');setTimeout(()=>scan.classList.remove('hit'),500);
-  sSt('Agregada correctamente');showLast();
+  askQty(m);
 }
+// Paso 3: elegir cuántas hay antes de agregar
+let qM=null,qN=1;
+function updQ(){$('#qN').textContent=qN;$('#qAdd').textContent='Agregar '+qN;document.querySelectorAll('#sQty .chips button').forEach(b=>b.classList.toggle('on',+b.dataset.n===qN))}
+function askQty(m){qM=m;qN=1;step='cant';cand=null;hits=0;beep();$('#sLast').hidden=true;$('#sChg').hidden=true;$('#sQty').hidden=false;
+  $('#sQtyT').textContent=[m,curMarca(),curModelo()].filter(Boolean).join(' ');updQ();sSt('¿Cuántas hay?')}
+function endQty(add){if(step!=='cant')return;$('#sQty').hidden=true;$('#sChg').hidden=false;step='medida';lastAdded=qM;armed=false;miss=0;
+  if(!add){sSt('No se agregó. Pasa a la siguiente');return}
+  const ubic=curUbic(),marca=curMarca(),modelo=curModelo();
+  apply([{medida:qM,marca,modelo,cantidad:qN,piso:'?',ubic}],true);lastId=keyOf(qM,marca,'?',ubic,modelo);
+  beep();scan.classList.add('hit');setTimeout(()=>scan.classList.remove('hit'),500);
+  sSt(qN===1?'Agregada correctamente':qN+' agregadas correctamente');showLast()}
+$('#qMinus').onclick=()=>{qN=Math.max(1,qN-1);updQ()};$('#qPlus').onclick=()=>{qN++;updQ()};
+$('#sQty .chips').addEventListener('click',e=>{const b=e.target.closest('button');if(b){qN=+b.dataset.n;updQ()}});
+$('#qAdd').onclick=()=>endQty(true);$('#qCancel').onclick=()=>endQty(false);
 function showLast(){const v=inv[lastId];if(!v){$('#sLast').hidden=true;return}$('#sLast').hidden=false;$('#sLastT').textContent=[v.medida,v.marca,v.modelo].filter(Boolean).join(' ')+' · llevas '+v.cantidad}
 $('#start').onclick=startScan;$('#sEnd').onclick=stopScan;
 $('#sOk').onclick=()=>{try{document.activeElement.blur()}catch(e){}setStep('medida')};
