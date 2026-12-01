@@ -55,6 +55,9 @@ summary{min-height:52px;display:flex;align-items:center;font-weight:700;cursor:p
 details>div{padding:0 0 14px;display:grid;gap:8px}
 details h3{font-size:14px;margin:10px 0 0;color:var(--mut);font-weight:700}
 .row2{display:flex;gap:8px;flex-wrap:wrap}.row2>*{flex:1 1 130px}
+.sug{display:flex;gap:6px;overflow-x:auto;padding:2px 0 6px;-webkit-overflow-scrolling:touch}
+.sug button{flex:none;min-height:40px;padding:0 12px;border-radius:99px;font-size:15px;white-space:nowrap}
+#sSug button{background:#fff;color:#000;border:0}
 .small{font-size:13px;color:var(--mut);margin:0}
 .ok{position:fixed;inset:0;display:grid;place-items:center;background:#0008;z-index:9;padding:20px}
 .okc{background:var(--ok);color:#fff;border-radius:20px;padding:22px 20px;width:min(90vw,380px);text-align:center;animation:pop .25s ease-out}
@@ -66,7 +69,11 @@ details h3{font-size:14px;margin:10px 0 0;color:var(--mut);font-weight:700}
 #scan{position:fixed;inset:0;background:#000;color:#fff;z-index:10;color-scheme:dark}
 #vid{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .guide{position:absolute;left:5%;width:90%;top:35%;height:30%;border:3px solid var(--y);border-radius:14px;box-shadow:0 0 0 100vmax #0007;transition:border-color .15s}
-#scan.s1 .guide{top:17%;height:50%;border-style:dashed}
+#scan.s1 .guide{left:2%;width:96%;top:16%;height:52%;border-style:dashed;box-shadow:none}
+#sWords{position:absolute;inset:0;pointer-events:none}
+#sWords button{position:absolute;pointer-events:auto;min-height:0;padding:0;border-radius:6px;border:2px solid #fff;background:#0006;color:#fff;box-sizing:content-box;margin:-8px;padding:6px;align-items:flex-end}
+#sWords button span{position:absolute;left:0;top:100%;font-size:12px;font-weight:800;background:#fff;color:#000;border-radius:4px;padding:0 4px;white-space:nowrap;line-height:1.4}
+#sWords button.k{border-color:var(--y);border-width:3px}#sWords button.k span{background:var(--y)}
 #scan.hit .guide{border-color:#35d07f;border-width:6px}
 .stop,.sbot{position:absolute;left:0;right:0;padding:10px max(4vw,12px);display:grid;gap:8px}
 .stop{top:0;padding-top:calc(env(safe-area-inset-top) + 10px);grid-template-columns:1fr 1fr}
@@ -95,18 +102,25 @@ details h3{font-size:14px;margin:10px 0 0;color:var(--mut);font-weight:700}
 <p class="sum" id="sum">0 piezas</p>
 
 <button class="go big" id="start"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="4"/></svg>Iniciar cámara</button>
-<p class="tip">Primero lee la marca y el modelo; al confirmar, lee la medida y eliges cuántas hay. Sin internet.</p>
+<p class="tip">Tocas la marca, luego el modelo, lee la medida y eliges cuántas hay. Sin internet.</p>
+<button id="man" style="width:100%;margin-top:10px">Agregar a mano</button>
 <input id="cam" type="file" accept="image/*" capture="environment" hidden>
 
 <div class="queue" id="queue" hidden><span id="qT"></span><button class="go" id="qGo">Leer ahora</button></div>
 <section class="pend" id="pend" hidden></section>
 
 <div class="lh"><h2>Existencias</h2><input id="q" type="search" placeholder="Buscar" aria-label="Buscar medida, marca o lugar"></div>
+<div class="sug" id="qSug" hidden></div>
 <div id="list"></div>
 
 <details id="mas"><summary>Más opciones</summary><div>
-  <h3>Escribir o dictar una medida</h3>
-  <form class="row2" id="form"><input id="txt" autocomplete="off" placeholder="205/55R16 x4 Michelin 70%" aria-label="Medida, cantidad, marca y piso"><button class="go" type="submit" style="flex:0 0 auto">Agregar</button></form>
+  <h3>Agregar a mano (con sugerencias)</h3>
+  <form id="form" style="display:grid;gap:8px">
+    <input id="fMed" autocomplete="off" autocapitalize="characters" placeholder="Medida, ej. 205/55R16" aria-label="Medida">
+    <div class="row2"><input id="fMar" autocomplete="off" placeholder="Marca" aria-label="Marca"><input id="fMod" autocomplete="off" autocapitalize="characters" placeholder="Modelo" aria-label="Modelo"></div>
+    <div class="sug" id="fSug" hidden></div>
+    <div class="row2"><input id="fN" type="number" inputmode="numeric" min="1" value="1" aria-label="Cantidad" style="flex:0 0 96px"><button class="go" type="submit">Agregar</button></div>
+  </form>
   <h3>Importar otro inventario (Excel, CSV o foto de una lista)</h3>
   <label class="btn">Elegir archivo<input id="impF" type="file" accept=".csv,.tsv,.txt,.xlsx,.xls,.json,image/*" hidden></label>
   <textarea id="impT" placeholder="O pega aquí la lista, un renglón por medida"></textarea>
@@ -127,7 +141,8 @@ details h3{font-size:14px;margin:10px 0 0;color:var(--mut);font-weight:700}
 <div id="scan" hidden>
   <video id="vid" playsinline muted autoplay></video>
   <div class="guide"></div>
-  <div class="stop"><input id="sUbic" placeholder="Lugar (Estante A)" autocomplete="off" aria-label="Lugar" style="grid-column:1/-1"><input id="sMarca" placeholder="Marca" autocomplete="off" aria-label="Marca"><input id="sModelo" placeholder="Modelo" autocomplete="off" aria-label="Modelo"></div>
+  <div id="sWords"></div>
+  <div class="stop"><input id="sUbic" placeholder="Lugar (Estante A)" autocomplete="off" aria-label="Lugar" style="grid-column:1/-1"><input id="sMarca" placeholder="Marca" autocomplete="off" aria-label="Marca"><input id="sModelo" placeholder="Modelo" autocomplete="off" aria-label="Modelo"><div class="sug" id="sSug" hidden style="grid-column:1/-1"></div></div>
   <div class="sbot">
     <p id="sSt">Abriendo cámara…</p>
     <div class="qp" id="sQty" hidden><p id="sQtyT"></p>
